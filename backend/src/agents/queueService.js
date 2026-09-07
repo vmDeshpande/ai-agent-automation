@@ -78,7 +78,11 @@ async function recoverOneStaleTask(now = new Date()) {
         (now.getTime() - new Date(stale.startedAt).getTime()) / 1000
       )}s — requeued (attempts ${attempts}/${maxAttempts})`,
       'warn',
-      { taskId: String(stale._id), workerId: 'stale-recovery' }
+      {
+        taskId: String(stale._id),
+        workerId: 'stale-recovery',
+        traceId: stale?.metadata?.correlationId,
+      }
     );
     return res;
   }
@@ -114,7 +118,11 @@ async function recoverOneStaleTask(now = new Date()) {
       (now.getTime() - new Date(stale.startedAt).getTime()) / 1000
     )}s — marked failed (attempts ${attempts}/${maxAttempts})`,
     'warn',
-    { taskId: String(stale._id), workerId: 'stale-recovery' }
+    {
+      taskId: String(stale._id),
+      workerId: 'stale-recovery',
+      traceId: stale?.metadata?.correlationId,
+    }
   );
   return res;
 }

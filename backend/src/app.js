@@ -1,5 +1,6 @@
 const express = require('express');
 const corsMiddleware = require('./middleware/cors.middleware');
+const { correlationMiddleware } = require('./middleware/correlation.middleware');
 const authRoutes = require('./routes/auth.routes.js');
 const taskRoutes = require('./routes/task.routes.js');
 const workflowRoutes = require('./routes/workflow.routes');
@@ -32,6 +33,7 @@ app.set('trust proxy', 1);
 
 app.use(corsMiddleware);
 app.use(helmetMiddleware);
+app.use(correlationMiddleware);
 
 // Body parser with a 2 MB global cap. The public webhook route (/webhook/*)
 // is excluded here and applies its own stricter 1 MB limit in

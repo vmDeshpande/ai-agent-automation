@@ -111,6 +111,7 @@ async function receivePublicWorkflowCall(req, res) {
         steps,
         edges,
         ...trackingMetadata,
+        correlationId: req.correlationId,
       },
       status: 'pending',
     });

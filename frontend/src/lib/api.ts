@@ -38,15 +38,27 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   const { auth = true, headers, ...rest } = options;
 
   const token = auth ? localStorage.getItem('token') : null;
+  let correlationId = localStorage.getItem('correlationId');
+  if (!correlationId) {
+    correlationId = crypto.randomUUID();
+    localStorage.setItem('correlationId', correlationId);
+  }
 
   const res = await fetch(apiUrl(path), {
     ...rest,
     headers: {
       ...(auth && token ? { Authorization: `Bearer ${token}` } : {}),
       'Content-Type': 'application/json',
+      'X-Correlation-ID': correlationId,
       ...headers,
     },
   });
+
+  /* Capture correlation ID from the response for debugging */
+  const respCorrelationId = res.headers.get('x-correlation-id');
+  if (respCorrelationId) {
+    localStorage.setItem('correlationId', respCorrelationId);
+  }
 
   /* ---- Handle auth expiration globally ---- */
   if (res.status === 401) {

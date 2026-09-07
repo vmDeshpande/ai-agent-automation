@@ -1,6 +1,6 @@
-const Task = require("../models/task.model");
-const Workflow = require("../models/workflow.model"); // import workflow model
-const { getWorkflowGraph } = require("../utils/workflowMetadata");
+const Task = require('../models/task.model');
+const Workflow = require('../models/workflow.model'); // import workflow model
+const { getWorkflowGraph } = require('../utils/workflowMetadata');
 // -----------------------------
 // Utility: Response Helpers
 // -----------------------------
@@ -29,10 +29,10 @@ async function createTask(req, res) {
     if (workflowId) {
       workflow = await Workflow.findOne({
         _id: workflowId,
-        userId: req.user._id
+        userId: req.user._id,
       });
       if (!workflow) {
-        return sendError(res, 404, "workflow_not_found");
+        return sendError(res, 404, 'workflow_not_found');
       }
 
       agentId = workflow.agentId || null;
@@ -41,12 +41,12 @@ async function createTask(req, res) {
       ({ steps, edges } = getWorkflowGraph(workflow));
 
       if (steps.length === 0) {
-        return sendError(res, 400, "workflow_has_no_steps");
+        return sendError(res, 400, 'workflow_has_no_steps');
       }
     }
 
     const task = await Task.create({
-      name: name || `Workflow Run - ${workflow?.name || "task"}`,
+      name: name || `Workflow Run - ${workflow?.name || 'task'}`,
       workflowId: workflowId || null,
       agentId,
       userId,
@@ -59,7 +59,8 @@ async function createTask(req, res) {
       metadata: {
         ...(metadata || {}),
         edges,
-        runningBy: "manual_run",
+        runningBy: 'manual_run',
+        correlationId: req.correlationId,
       },
     });
 
@@ -71,8 +72,8 @@ async function createTask(req, res) {
 
     return sendOK(res, { task });
   } catch (err) {
-    console.error("createTask error:", err);
-    return sendError(res, 500, "server_error");
+    console.error('createTask error:', err);
+    return sendError(res, 500, 'server_error');
   }
 }
 
@@ -83,12 +84,7 @@ async function createTask(req, res) {
 async function listTasks(req, res) {
   try {
     const userId = req.user._id;
-    const {
-      status,
-      workflowId,
-      page = 1,
-      limit = 20
-    } = req.query;
+    const { status, workflowId, page = 1, limit = 20 } = req.query;
 
     // base query (always scoped to user)
     const q = { userId };
@@ -102,10 +98,7 @@ async function listTasks(req, res) {
     const skip = (pageNum - 1) * pageSize;
 
     const [tasks, total] = await Promise.all([
-      Task.find(q)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(pageSize),
+      Task.find(q).sort({ createdAt: -1 }).skip(skip).limit(pageSize),
       Task.countDocuments(q),
     ]);
 
@@ -119,11 +112,10 @@ async function listTasks(req, res) {
       },
     });
   } catch (err) {
-    console.error("listTasks error:", err);
-    return sendError(res, 500, "server_error");
+    console.error('listTasks error:', err);
+    return sendError(res, 500, 'server_error');
   }
 }
-
 
 // -----------------------------
 // Get Single Task
@@ -135,14 +127,13 @@ async function getTask(req, res) {
     const taskId = req.params.id;
 
     const t = await Task.findById(taskId);
-    if (!t) return sendError(res, 404, "not_found");
-    if (t.userId.toString() !== userId.toString())
-      return sendError(res, 403, "forbidden");
+    if (!t) return sendError(res, 404, 'not_found');
+    if (t.userId.toString() !== userId.toString()) return sendError(res, 403, 'forbidden');
 
     return sendOK(res, { task: t });
   } catch (err) {
-    console.error("getTask error:", err);
-    return sendError(res, 500, "server_error");
+    console.error('getTask error:', err);
+    return sendError(res, 500, 'server_error');
   }
 }
 
@@ -154,28 +145,26 @@ async function updateTask(req, res) {
   try {
     const userId = req.user._id;
     const taskId = req.params.id;
-    const allowed = ["name", "status", "input", "metadata", "attempts"];
+    const allowed = ['name', 'status', 'input', 'metadata', 'attempts'];
 
     const t = await Task.findById(taskId);
-    if (!t) return sendError(res, 404, "not_found");
-    if (t.userId.toString() !== userId.toString())
-      return sendError(res, 403, "forbidden");
+    if (!t) return sendError(res, 404, 'not_found');
+    if (t.userId.toString() !== userId.toString()) return sendError(res, 403, 'forbidden');
 
     Object.entries(req.body).forEach(([key, val]) => {
       if (allowed.includes(key)) t[key] = val;
     });
 
     // lifecycle auto-updates
-    if (req.body.status === "running" && !t.startedAt)
-      t.startedAt = Date.now();
-    if (req.body.status === "completed") t.completedAt = Date.now();
+    if (req.body.status === 'running' && !t.startedAt) t.startedAt = Date.now();
+    if (req.body.status === 'completed') t.completedAt = Date.now();
 
     await t.save();
 
     return sendOK(res, { task: t });
   } catch (err) {
-    console.error("updateTask error:", err);
-    return sendError(res, 500, "server_error");
+    console.error('updateTask error:', err);
+    return sendError(res, 500, 'server_error');
   }
 }
 
@@ -189,9 +178,8 @@ async function deleteTask(req, res) {
     const taskId = req.params.id;
 
     const t = await Task.findById(taskId);
-    if (!t) return sendError(res, 404, "not_found");
-    if (t.userId.toString() !== userId.toString())
-      return sendError(res, 403, "forbidden");
+    if (!t) return sendError(res, 404, 'not_found');
+    if (t.userId.toString() !== userId.toString()) return sendError(res, 403, 'forbidden');
 
     // Remove task from workflow.tasks if linked
     if (t.workflowId) {
@@ -201,10 +189,10 @@ async function deleteTask(req, res) {
     }
 
     await t.deleteOne();
-    return sendOK(res, { message: "deleted" });
+    return sendOK(res, { message: 'deleted' });
   } catch (err) {
-    console.error("deleteTask error:", err);
-    return sendError(res, 500, "server_error");
+    console.error('deleteTask error:', err);
+    return sendError(res, 500, 'server_error');
   }
 }
 
@@ -219,46 +207,44 @@ async function approveTask(req, res) {
     const { feedback } = req.body || {};
 
     const t = await Task.findById(taskId);
-    if (!t) return sendError(res, 404, "not_found");
-    if (t.userId.toString() !== userId.toString())
-      return sendError(res, 403, "forbidden");
-    if (t.status !== "pending_approval")
-      return sendError(res, 400, "task_not_awaiting_approval");
+    if (!t) return sendError(res, 404, 'not_found');
+    if (t.userId.toString() !== userId.toString()) return sendError(res, 403, 'forbidden');
+    if (t.status !== 'pending_approval') return sendError(res, 400, 'task_not_awaiting_approval');
 
     const stepId = t.approval?.stepId || t.pausedAtStepId;
     if (stepId) {
       await Task.updateOne(
-        { _id: taskId, "stepResults.stepId": stepId },
+        { _id: taskId, 'stepResults.stepId': stepId },
         {
           $set: {
-            status: "pending",
-            "approval.decision": "approved",
-            "approval.decidedAt": new Date(),
-            "approval.decidedBy": userId,
-            "approval.feedback": feedback || "",
-            "stepResults.$.output": feedback ? `Approved with feedback: ${feedback}` : 'Approved',
-            "stepResults.$.feedback": feedback || "",
-            "stepResults.$.success": true,
-            "stepResults.$.requiresApproval": false
+            status: 'pending',
+            'approval.decision': 'approved',
+            'approval.decidedAt': new Date(),
+            'approval.decidedBy': userId,
+            'approval.feedback': feedback || '',
+            'stepResults.$.output': feedback ? `Approved with feedback: ${feedback}` : 'Approved',
+            'stepResults.$.feedback': feedback || '',
+            'stepResults.$.success': true,
+            'stepResults.$.requiresApproval': false,
           },
         }
       );
     } else {
       await Task.findByIdAndUpdate(taskId, {
         $set: {
-          status: "pending",
-          "approval.decision": "approved",
-          "approval.decidedAt": new Date(),
-          "approval.decidedBy": userId,
-          "approval.feedback": feedback || "",
+          status: 'pending',
+          'approval.decision': 'approved',
+          'approval.decidedAt': new Date(),
+          'approval.decidedBy': userId,
+          'approval.feedback': feedback || '',
         },
       });
     }
 
-    return sendOK(res, { message: "approved" });
+    return sendOK(res, { message: 'approved' });
   } catch (err) {
-    console.error("approveTask error:", err);
-    return sendError(res, 500, "server_error");
+    console.error('approveTask error:', err);
+    return sendError(res, 500, 'server_error');
   }
 }
 
@@ -273,48 +259,46 @@ async function rejectTask(req, res) {
     const { feedback } = req.body || {};
 
     const t = await Task.findById(taskId);
-    if (!t) return sendError(res, 404, "not_found");
-    if (t.userId.toString() !== userId.toString())
-      return sendError(res, 403, "forbidden");
-    if (t.status !== "pending_approval")
-      return sendError(res, 400, "task_not_awaiting_approval");
+    if (!t) return sendError(res, 404, 'not_found');
+    if (t.userId.toString() !== userId.toString()) return sendError(res, 403, 'forbidden');
+    if (t.status !== 'pending_approval') return sendError(res, 400, 'task_not_awaiting_approval');
 
     const stepId = t.approval?.stepId || t.pausedAtStepId;
     if (stepId) {
       await Task.updateOne(
-        { _id: taskId, "stepResults.stepId": stepId },
+        { _id: taskId, 'stepResults.stepId': stepId },
         {
           $set: {
-            status: "rejected",
+            status: 'rejected',
             completedAt: new Date(),
-            "approval.decision": "rejected",
-            "approval.decidedAt": new Date(),
-            "approval.decidedBy": userId,
-            "approval.feedback": feedback || "",
-            "stepResults.$.output": feedback ? `Rejected with feedback: ${feedback}` : 'Rejected',
-            "stepResults.$.feedback": feedback || "",
-            "stepResults.$.success": false,
-            "stepResults.$.requiresApproval": false
+            'approval.decision': 'rejected',
+            'approval.decidedAt': new Date(),
+            'approval.decidedBy': userId,
+            'approval.feedback': feedback || '',
+            'stepResults.$.output': feedback ? `Rejected with feedback: ${feedback}` : 'Rejected',
+            'stepResults.$.feedback': feedback || '',
+            'stepResults.$.success': false,
+            'stepResults.$.requiresApproval': false,
           },
         }
       );
     } else {
       await Task.findByIdAndUpdate(taskId, {
         $set: {
-          status: "rejected",
+          status: 'rejected',
           completedAt: new Date(),
-          "approval.decision": "rejected",
-          "approval.decidedAt": new Date(),
-          "approval.decidedBy": userId,
-          "approval.feedback": feedback || "",
+          'approval.decision': 'rejected',
+          'approval.decidedAt': new Date(),
+          'approval.decidedBy': userId,
+          'approval.feedback': feedback || '',
         },
       });
     }
 
-    return sendOK(res, { message: "rejected" });
+    return sendOK(res, { message: 'rejected' });
   } catch (err) {
-    console.error("rejectTask error:", err);
-    return sendError(res, 500, "server_error");
+    console.error('rejectTask error:', err);
+    return sendError(res, 500, 'server_error');
   }
 }
 
@@ -329,13 +313,10 @@ async function resumeTask(req, res) {
     const { resumeStepId } = req.body || {};
 
     const t = await Task.findById(taskId);
-    if (!t) return sendError(res, 404, "not_found");
-    if (t.userId.toString() !== userId.toString())
-      return sendError(res, 403, "forbidden");
-    if (t.status === "completed")
-      return sendError(res, 400, "task_already_completed");
-    if (t.status === "running")
-      return sendError(res, 400, "task_currently_running");
+    if (!t) return sendError(res, 404, 'not_found');
+    if (t.userId.toString() !== userId.toString()) return sendError(res, 403, 'forbidden');
+    if (t.status === 'completed') return sendError(res, 400, 'task_already_completed');
+    if (t.status === 'running') return sendError(res, 400, 'task_currently_running');
 
     // Perform backend integrity check comparing current node configurations
     // against saved task snapshots for all successful steps.
@@ -350,10 +331,10 @@ async function resumeTask(req, res) {
             const wStep = wSteps.find((s) => (s.stepId || s.id || s.name) === stepResult.stepId);
             const tStep = tSteps.find((s) => (s.stepId || s.id || s.name) === stepResult.stepId);
             if (!wStep) {
-              return sendError(res, 400, "workflow_mutated");
+              return sendError(res, 400, 'workflow_mutated');
             }
             if (JSON.stringify(wStep.config || {}) !== JSON.stringify(tStep.config || {})) {
-              return sendError(res, 400, "workflow_mutated");
+              return sendError(res, 400, 'workflow_mutated');
             }
           }
         }
@@ -380,23 +361,23 @@ async function resumeTask(req, res) {
 
     await Task.findByIdAndUpdate(taskId, {
       $set: {
-        status: "pending",
+        status: 'pending',
         startedAt: null,
         completedAt: null,
         attempts: 0,
         stepResults: keepResults,
         pausedAtStepId: null,
-        "approval.decision": undefined,
-        "approval.decidedAt": undefined,
-        "approval.decidedBy": undefined,
-        "approval.feedback": undefined,
+        'approval.decision': undefined,
+        'approval.decidedAt': undefined,
+        'approval.decidedBy': undefined,
+        'approval.feedback': undefined,
       },
     });
 
-    return sendOK(res, { message: "resumed" });
+    return sendOK(res, { message: 'resumed' });
   } catch (err) {
-    console.error("resumeTask error:", err);
-    return sendError(res, 500, "server_error");
+    console.error('resumeTask error:', err);
+    return sendError(res, 500, 'server_error');
   }
 }
 // -----------------------------
@@ -410,32 +391,28 @@ async function rerunFromFailedStep(req, res) {
 
     const t = await Task.findById(taskId);
 
-    if (!t) return sendError(res, 404, "not_found");
+    if (!t) return sendError(res, 404, 'not_found');
 
     if (t.userId.toString() !== userId.toString()) {
-      return sendError(res, 403, "forbidden");
+      return sendError(res, 403, 'forbidden');
     }
 
-    if (t.status !== "failed") {
-      return sendError(res, 400, "task_not_failed");
+    if (t.status !== 'failed') {
+      return sendError(res, 400, 'task_not_failed');
     }
 
     // Find the first failed step
-    const failedIndex = t.stepResults.findIndex(
-      (step) => step.success === false
-    );
+    const failedIndex = t.stepResults.findIndex((step) => step.success === false);
 
     if (failedIndex === -1) {
-      return sendError(res, 400, "failed_step_not_found");
+      return sendError(res, 400, 'failed_step_not_found');
     }
 
     // Copy only successful step results
-    const previousResults = t.stepResults
-      .slice(0, failedIndex)
-      .map((step) => ({
-        ...step.toObject(),
-        replayedFromTaskId: t._id,
-      }));
+    const previousResults = t.stepResults.slice(0, failedIndex).map((step) => ({
+      ...step.toObject(),
+      replayedFromTaskId: t._id,
+    }));
 
     const newTask = await Task.create({
       name: `${t.name} (Rerun)`,
@@ -445,15 +422,18 @@ async function rerunFromFailedStep(req, res) {
       userId: t.userId,
 
       input: t.input,
-      metadata: t.metadata,
+      metadata: {
+        ...t.metadata,
+        correlationId: req.correlationId,
+      },
       steps: t.steps,
 
       currentStep: failedIndex,
-      status: "pending",
+      status: 'pending',
 
       stepResults: previousResults,
 
-      executionMode: "partial",
+      executionMode: 'partial',
       parentTaskId: t._id,
       graphHash: t.graphHash,
     });
@@ -462,8 +442,8 @@ async function rerunFromFailedStep(req, res) {
       task: newTask,
     });
   } catch (err) {
-    console.error("rerunFromFailedStep error:", err);
-    return sendError(res, 500, "server_error");
+    console.error('rerunFromFailedStep error:', err);
+    return sendError(res, 500, 'server_error');
   }
 }
 

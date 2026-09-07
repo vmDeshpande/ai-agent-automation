@@ -291,6 +291,7 @@ async function runWorkflowNow(req, res) {
         steps,
         edges,
         runningBy: null,
+        correlationId: req.correlationId,
       },
       status: 'pending',
     });
@@ -629,6 +630,7 @@ async function runWorkflowPartial(req, res) {
         steps,
         edges,
         runningBy: 'partial_replay',
+        correlationId: req.correlationId,
       },
       status: 'pending',
       executionMode: 'partial',

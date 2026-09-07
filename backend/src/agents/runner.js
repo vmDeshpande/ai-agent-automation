@@ -251,15 +251,16 @@ async function runWorkerLoop() {
           startedAt: new Date(),
         });
 
+        const traceId = (task.metadata && task.metadata.correlationId) || crypto.randomUUID();
+
         if (task.workflowId) {
           await emitProgress(task.workflowId, {
             type: 'start',
             message: 'Agent workflow execution initiated...',
             taskId: task._id,
+            correlationId: traceId,
           });
         }
-
-        const traceId = crypto.randomUUID();
 
         writeLog(`Task claimed: ${task._id}`, 'info', {
           workerId: WORKER_ID,
@@ -626,6 +627,7 @@ async function runWorkerLoop() {
                   type: 'step_start',
                   stepName: stepNode.name,
                   message: `Executing step: ${stepNode.name}...`,
+                  correlationId: branchContext.traceId,
                 });
                 result = await executeStep(stepNode, branchContext, agent);
 
@@ -712,6 +714,7 @@ async function runWorkerLoop() {
             success: success,
             message: `Workflow completed with status: ${success ? 'Success' : 'Failed'}`,
             taskId: task._id,
+            correlationId: context.traceId,
           });
         }
 
@@ -760,6 +763,7 @@ module.exports = {
   requestShutdown,
   waitForCurrentTask,
   isShutdownRequested,
+  emitProgress,
   __resetShutdownStateForTests,
 };
 

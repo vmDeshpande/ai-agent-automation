@@ -1,4 +1,4 @@
-const Log = require("../models/log.model");
+const Log = require('../models/log.model');
 
 // log levels priority
 const LEVEL_PRIORITY = {
@@ -10,7 +10,7 @@ const LEVEL_PRIORITY = {
 };
 
 // ⬇️ store success+ by default
-const DB_LOG_LEVEL = process.env.DB_LOG_LEVEL || "success";
+const DB_LOG_LEVEL = process.env.DB_LOG_LEVEL || 'success';
 
 // throttle cache (in-memory)
 const throttleMap = new Map();
@@ -32,30 +32,33 @@ function isThrottled(message) {
   return false;
 }
 
-async function writeLog(
-  message,
-  level = "info",
-  meta = {}
-) {
+async function writeLog(message, level = 'info', meta = {}) {
   const tracePrefix = meta.traceId ? `[Trace: ${meta.traceId}] ` : '';
   const consoleMsg = `${tracePrefix}${message}`;
 
   switch (level) {
-    case 'error': console.error(`❌ ${consoleMsg}`); break;
-    case 'warn': console.warn(`⚠️ ${consoleMsg}`); break;
-    default: console.log(`ℹ️ ${consoleMsg}`); break;
+    case 'error':
+      console.error(`❌ ${consoleMsg}`);
+      break;
+    case 'warn':
+      console.warn(`⚠️ ${consoleMsg}`);
+      break;
+    default:
+      console.log(`ℹ️ ${consoleMsg}`);
+      break;
   }
 
   try {
     await Log.create({
       message,
       level,
-      workerId: meta.workerId || "agent-1",
+      workerId: meta.workerId || 'agent-1',
       taskId: meta.taskId,
       workflowId: meta.workflowId,
+      traceId: meta.traceId || undefined,
     });
   } catch (err) {
-    console.error("Failed to write log:", err.message);
+    console.error('Failed to write log:', err.message);
   }
 }
 
