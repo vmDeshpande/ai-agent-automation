@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { Card } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AuthenticatedLayout } from '@/components/layout/authenticated-layout';
@@ -34,6 +34,11 @@ import {
   KeyRound,
   Server,
   XCircle,
+  Download,
+  RefreshCw,
+  ExternalLink,
+  Github,
+  Info,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -47,6 +52,12 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { apiUrl } from '@/lib/api';
+import {
+  checkForUpdates,
+  dismissUpdate,
+  isExpectedReleaseUrl,
+  type UpdateInfo,
+} from '@/lib/updates';
 
 /* -------------------------
    Types
@@ -284,6 +295,9 @@ export default function SettingsPage() {
   const [generatingKey, setGeneratingKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
 
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
   async function fetchApiKeys() {
     try {
       const res = await fetch(apiUrl('/keys'), {
@@ -495,6 +509,41 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleCheckForUpdates() {
+    setCheckingUpdate(true);
+    try {
+      const info = await checkForUpdates(true);
+      setUpdateInfo(info);
+      if (info.status === 'update-available') {
+        addToast({
+          type: 'info',
+          title: 'Update available',
+          description: `Version ${info.latestVersion} is now available. You are on ${info.currentVersion}.`,
+        });
+      } else if (info.status === 'up-to-date') {
+        addToast({
+          type: 'info',
+          title: 'Up to date',
+          description: 'You are running the latest version.',
+        });
+      } else if (info.status === 'error') {
+        addToast({
+          type: 'warning',
+          title: 'Unable to check for updates',
+          description: 'Could not reach GitHub to check for updates. You can try again later.',
+        });
+      }
+    } catch {
+      addToast({
+        type: 'warning',
+        title: 'Unable to check for updates',
+        description: 'An error occurred while checking for updates.',
+      });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  }
+
   useEffect(() => {
     if (settings.assistant?.enabled) {
       setMode('online');
@@ -502,6 +551,12 @@ export default function SettingsPage() {
       setMode('offline');
     }
   }, [settings.assistant?.enabled]);
+
+  useEffect(() => {
+    checkForUpdates()
+      .then(setUpdateInfo)
+      .catch(() => {});
+  }, []);
 
   /* -------------------------
      Save worker settings
@@ -1670,6 +1725,117 @@ export default function SettingsPage() {
             </motion.div>
           </div>
         </div>
+      </div>
+
+      {/* About section */}
+      <div>
+        <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
+          <Info className="size-5" />
+          About
+        </h2>
+        <Card>
+          <CardHeader>
+            <CardTitle>Application Details</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Github className="size-5 text-muted-foreground" />
+                <div>
+                  <div className="font-medium">ai-agent-automation</div>
+                  <div className="text-sm text-muted-foreground">
+                    Version {updateInfo?.currentVersion || 'unknown'}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {updateInfo?.status === 'update-available' && (
+                  <Badge variant="default" className="bg-green-500/10 text-green-600">
+                    <span className="w-2 h-2 rounded-full bg-green-600 mr-1 inline-block" />
+                    Update available
+                  </Badge>
+                )}
+                {(updateInfo?.status === 'up-to-date' || updateInfo?.status === 'unknown') && (
+                  <Badge variant="secondary">Up to date</Badge>
+                )}
+                {updateInfo?.status === 'error' && (
+                  <Badge variant="secondary">Update check unavailable</Badge>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCheckForUpdates}
+                  disabled={checkingUpdate}
+                >
+                  {checkingUpdate ? (
+                    <RefreshCw className="size-4 animate-spin" />
+                  ) : (
+                    <Download className="size-4" />
+                  )}
+                  Check for updates
+                </Button>
+              </div>
+            </div>
+
+            {updateInfo?.status === 'update-available' &&
+              updateInfo.releaseUrl &&
+              isExpectedReleaseUrl(updateInfo.releaseUrl) && (
+                <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium">
+                        New version {updateInfo.latestVersion} available
+                      </div>
+                      <div className="text-sm text-muted-foreground">
+                        You are currently on version {updateInfo.currentVersion}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          if (
+                            updateInfo.releaseUrl &&
+                            isExpectedReleaseUrl(updateInfo.releaseUrl)
+                          ) {
+                            window.open(updateInfo.releaseUrl, '_blank', 'noopener,noreferrer');
+                          }
+                        }}
+                      >
+                        View release <ExternalLink className="size-3 ml-1" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          if (updateInfo.latestVersion) dismissUpdate(updateInfo.latestVersion);
+                          setUpdateInfo((prev) =>
+                            prev ? { ...prev, status: 'up-to-date' } : prev
+                          );
+                        }}
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+            <div className="text-xs text-muted-foreground">
+              Updates are distributed through{' '}
+              <a
+                href="https://github.com/vmDeshpande/ai-agent-automation/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary hover:underline"
+              >
+                GitHub Releases
+              </a>
+              . No automatic download or installation occurs.
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </AuthenticatedLayout>
   );

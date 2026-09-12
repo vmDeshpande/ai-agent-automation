@@ -21,8 +21,7 @@
  *   3. Local development still works: when BACKEND_INTERNAL_URL is
  *      unset, the rewrites fall back to http://localhost:5000, which
  *      is where the backend listens by default. */
-const backendInternalUrl =
-  process.env.BACKEND_INTERNAL_URL || 'http://localhost:5000';
+const backendInternalUrl = process.env.BACKEND_INTERNAL_URL || 'http://localhost:5000';
 
 /* Content-Security-Policy for the Next.js frontend.
  *
@@ -34,14 +33,15 @@ const backendInternalUrl =
  * - img-src allows data: for inline base64 images and blob: for
  *   object URLs generated client-side.
  * - connect-src self covers the /api/* rewrites to backend and the
- *   same-origin /socket.io/* WebSocket upgrade. Additional domains
- *   (e.g. CDN endpoints for avatars) can be appended via
- *   NEXT_PUBLIC_CONNECT_DOMAINS env var.
+ *   same-origin /socket.io/* WebSocket upgrade.
+ *   https://api.github.com is added to permit read-only GitHub Releases
+ *   API calls for the in-app update-notification feature — no user data
+ *   or telemetry is sent in these requests.
  * - frame-ancestors 'none' prevents the app from being embedded
  *   in an iframe (clickjacking protection). */
 const connectDomains = process.env.NEXT_PUBLIC_CONNECT_DOMAINS
-  ? ` 'self' ${process.env.NEXT_PUBLIC_CONNECT_DOMAINS}`
-  : " 'self'";
+  ? ` 'self' https://api.github.com ${process.env.NEXT_PUBLIC_CONNECT_DOMAINS}`
+  : " 'self' https://api.github.com";
 
 const cspHeader = [
   "default-src 'self'",
@@ -57,7 +57,7 @@ const cspHeader = [
   "child-src 'none'",
   "manifest-src 'self'",
   "prefetch-src 'self'",
-].join("; ");
+].join('; ');
 
 const nextConfig = {
   images: {
