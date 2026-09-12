@@ -2,6 +2,36 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.12.0 - Security Hardening & Release Notifications (2026-09-12)
+
+### Added
+- Added a small Settings/About notification for newer GitHub releases.
+- Added GitHub Releases API checks using the application package version and strict semantic-version comparison.
+- Added cached automatic checks, a manual `Check for updates` action, release dismissal, and graceful handling for offline, timeout, rate-limit, invalid-response, and API-failure cases.
+
+### Changed
+- Improved Docker and worker networking configuration so internal service URLs resolve correctly in containerized deployments.
+- Added dashboard caching and supporting database indexes, with graceful degradation when the cache service is unavailable.
+- Added request correlation IDs for tracing requests across frontend, backend, and internal service boundaries.
+- Improved stale-task recovery with atomic recovery behavior and graceful worker shutdown handling.
+- Removed dead code and unused dependencies from the application packages.
+
+### Fixed
+- Hardened tool execution and workflow validation at the API boundary, including SSRF protection, safer file access, bounded payloads, and stronger input validation.
+- Improved authorization checks for agents, documents, tasks, workflows, insights, and memory retrieval.
+- Improved deployment configuration and backend/frontend URL handling for local and Docker environments.
+
+### Security
+- Completed the P0 security hardening cycle covering request validation, workflow and resource protections, authentication boundaries, and internal service access.
+- Added authenticated MongoDB deployment configuration with separate application credentials.
+- Protected A2A team secrets with hashing and improved credential handling.
+- Added global and endpoint-specific rate limiting, webhook payload limits, document upload size and MIME validation, and additional ownership checks.
+- GitHub update checks use only the public Releases API. They validate HTTPS release URLs for this repository, reject draft and prerelease releases, send no workflow data, prompts, credentials, user content, telemetry, or analytics, and never download or install updates.
+
+### Documentation
+- Expanded the P0 security hardening record and hardening plan.
+- Updated deployment and environment documentation for authenticated MongoDB, Redis caching, internal service URLs, and same-origin frontend proxying.
+
 ## v0.11.0
 
 ### Added
