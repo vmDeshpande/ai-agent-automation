@@ -24,6 +24,41 @@
 const backendInternalUrl =
   process.env.BACKEND_INTERNAL_URL || 'http://localhost:5000';
 
+/* Content-Security-Policy for the Next.js frontend.
+ *
+ * - style-src includes 'unsafe-inline' because React renders inline
+ *   style attributes (style={{}} props) throughout the application,
+ *   and Tailwind's JIT generates @tailwind directives that rely on
+ *   inline style injection in dev. In production this is acceptably
+ *   narrow compared to script-src.
+ * - img-src allows data: for inline base64 images and blob: for
+ *   object URLs generated client-side.
+ * - connect-src self covers the /api/* rewrites to backend and the
+ *   same-origin /socket.io/* WebSocket upgrade. Additional domains
+ *   (e.g. CDN endpoints for avatars) can be appended via
+ *   NEXT_PUBLIC_CONNECT_DOMAINS env var.
+ * - frame-ancestors 'none' prevents the app from being embedded
+ *   in an iframe (clickjacking protection). */
+const connectDomains = process.env.NEXT_PUBLIC_CONNECT_DOMAINS
+  ? ` 'self' ${process.env.NEXT_PUBLIC_CONNECT_DOMAINS}`
+  : " 'self'";
+
+const cspHeader = [
+  "default-src 'self'",
+  `style-src 'self' 'unsafe-inline'`,
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  `connect-src ${connectDomains}`,
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "object-src 'none'",
+  "frame-src 'self'",
+  "child-src 'none'",
+  "manifest-src 'self'",
+  "prefetch-src 'self'",
+].join("; ");
+
 const nextConfig = {
   images: {
     unoptimized: true,
@@ -37,6 +72,35 @@ const nextConfig = {
       {
         source: '/socket.io/:path*',
         destination: `${backendInternalUrl}/socket.io/:path*`,
+      },
+    ];
+  },
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: cspHeader,
+          },
+          {
+            key: 'X-Content-Type-Options',
+            value: 'nosniff',
+          },
+          {
+            key: 'Referrer-Policy',
+            value: 'strict-origin-when-cross-origin',
+          },
+          {
+            key: 'X-Frame-Options',
+            value: 'DENY',
+          },
+          {
+            key: 'Permissions-Policy',
+            value: 'camera=(), microphone=(), payment=(), geolocation=(), interest-cohort=()',
+          },
+        ],
       },
     ];
   },

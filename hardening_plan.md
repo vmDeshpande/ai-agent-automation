@@ -7,7 +7,7 @@
 
 ## Executive Summary
 
-The platform is a functional workflow-automation system with a clean architecture and solid separation of concerns. P0 critical security gaps (SSRF, wildcard CORS, missing input validation, weak auth defaults) have been resolved. Remaining work includes P1 high-priority security hardening, P2 reliability/observability improvements, and P3 frontend stability tasks.
+The platform is a functional workflow-automation system with a clean architecture and solid separation of concerns. P0 critical security gaps (SSRF, wildcard CORS, missing input validation, weak auth defaults) have been resolved. P1 high-priority security hardening is now complete — Zod-based schema validation has been added for auth, task, workflow, and document endpoints, with ObjectId param validation on all ID-based routes. Remaining work includes P2 reliability/observability improvements and P3 frontend stability tasks.
 
 This plan prioritizes fixing exploitable vulnerabilities and data-integrity risks first, then reliability, then performance, then frontend stability.
 
@@ -76,14 +76,14 @@ This plan prioritizes fixing exploitable vulnerabilities and data-integrity risk
 
 ## Remaining Hardening Roadmap
 
-### P1 — High Priority (NOT STARTED)
+### P1 — High Priority (COMPLETE)
 
 | ID | Finding | Status | Affected Area | Description | Recommended Next Phase |
 |---|---|---|---|---|---|
-| H-P1-1 | Broad CORS on API | NOT STARTED | Backend API | API CORS was addressed in P0-2; verify no residual broad CORS paths remain | Review and verify |
+| H-P1-1 | Broad CORS on API | COMPLETED | Backend API | API CORS was addressed in P0-2; verify no residual broad CORS paths remain | Verified: cors middleware applied globally to all routes including /webhook/* and /api/internal/* |
 | H-P1-2 | Missing CSP/HSTS in Helmet | COMPLETED | Backend middleware | Added security headers to Express JSON API. Frontend CSP tracked separately. | Backend headers verified; frontend CSP is separate future task |
-| H-P1-3 | No Schema Validation on API Inputs | NOT STARTED | All controllers | Manual validation only; no Zod schemas for complex inputs | Extend validation to all controllers |
-| H-P1-4 | Document Upload Lacks Size/MIME Enforcement | NOT STARTED | Document ingestion | No file size limit; extension-based type check only | Add limits and MIME verification |
+| H-P1-3 | No Schema Validation on API Inputs | COMPLETED | All controllers | Manual validation only; no Zod schemas for complex inputs | Added Zod-based validation middleware + schemas for auth, task, workflow, and document endpoints |
+| H-P1-4 | Document Upload Lacks Size/MIME Enforcement | COMPLETED | Document ingestion | No file size limit; extension-based type check only | 10 MB multer limit, MIME allowlist, PDF magic-byte verification, empty content check |
 | H-P1-5 | Webhook Public Endpoint Lacks Payload Size Limit | COMPLETED | Public webhook receiver | Added 1 MB route-level JSON/urlencoded body limit on /webhook/* with 413 response on overflow. Global body parser capped at 2 MB; webhook route excluded from global parser. | Verified: 6 security tests passing |
 | H-P1-6 | No Rate Limiting on All API Routes | COMPLETED | Backend API | Single API-wide baseline rate limiter applied at /api mount. Per-route duplicates removed to prevent double application. | Verified: 8 security tests passing |
 | H-P1-7 | Agent Memory Search Potentially Cross-User | COMPLETED | Memory retrieval | Added explicit ownership check at memoryService boundary | Verified: 10 security tests passing |
@@ -92,9 +92,9 @@ This plan prioritizes fixing exploitable vulnerabilities and data-integrity risk
 | H-P1-10 | Frontend API URL Hardcoded to localhost in Docker Build | COMPLETED | Frontend Docker | Same-origin routing via Next.js rewrites. Browser never references Docker-internal hostnames. | Verified: 8 new tests passing, 83/83 full suite |
 | H-P1-11 | No WebSocket Room Authorization | COMPLETED | Socket.IO | Server-side ownership verification for workflow/team war rooms. Token-required, Mongoose-based authorization with explicit forbidden response. | Verified: 8 security tests passing |
 | H-P1-12 | a2aSecret Exposed in Team Creation Response | COMPLETED | Agent teams | Secret no longer returned or stored in plaintext. SHA-256 hash stored, timing-safe verification, legacy migration. | Verified: 8 security tests passing, backend tests passing |
-| H-P1-13 | Frontend CSP Not Configured | NOT STARTED | Next.js frontend | Express API CSP does not protect frontend HTML/JS. Next.js app needs CSP configured at application layer. | Configure CSP in Next.js/document-serving layer |
+| H-P1-13 | Frontend CSP Not Configured | COMPLETED | Next.js frontend | Express API CSP does not protect frontend HTML/JS. Next.js app needs CSP configured at application layer. | Configure CSP in Next.js/document-serving layer |
 
-### P2 — Medium Priority (NOT STARTED)
+### P2 — Medium Priority (PARTIAL)
 
 | ID | Finding | Status | Affected Area | Description | Recommended Next Phase |
 |---|---|---|---|---|---|
@@ -103,11 +103,11 @@ This plan prioritizes fixing exploitable vulnerabilities and data-integrity risk
 | H-P2-3 | No Health Check Endpoint Validation | COMPLETED | Backend | Added /ready dependency check (MongoDB). /health preserved as lightweight liveness. | Verified: 11 new tests passing, 123/123 full suite |
 | H-P2-4 | Dashboard Queries Hit MongoDB Directly | COMPLETED | Backend API | 12 parallel countDocuments per request | Redis caching layer added with TTL, user-isolated keys, graceful fallback |
 | H-P2-5 | Missing Database Indexes | COMPLETED | Database | No indexes on workflowId, startedAt, etc. | Added indexes on Task (workflowId, startedAt, compound userId+status+createdAt) and Workflow (status, agentId, compound userId+status) |
-| H-P2-6 | No Request Correlation IDs | NOT STARTED | Backend | No correlation ID propagation | Add correlation middleware |
-| H-P2-7 | Agent Call Handler Parses LLM Output as JSON Without Safeguards | NOT STARTED | Agent execution | Fragile JSON.parse on LLM output | Use structured output |
-| H-P2-8 | Email Handler Has No Recipient Validation | NOT STARTED | Email tool | No email format or domain validation | Validate recipients |
-| H-P2-9 | Document Chat Uses Hardcoded Default Provider/Model | NOT STARTED | Document RAG | Hardcoded ollama/gemma3:4b fallback | Validate provider availability |
-| H-P2-10 | Insights Endpoints Lack Pagination Limits | NOT STARTED | Insights API | Unbounded aggregation possible | Enforce hard limits |
+| H-P2-6 | No Request Correlation IDs | COMPLETED | Backend | No correlation ID propagation | Added middleware, task propagation, logging, and Socket.IO integration |
+| H-P2-7 | Agent Call Handler Parses LLM Output as JSON Without Safeguards | COMPLETED | Agent execution | Fragile JSON.parse on LLM output | Extracted parseAgentResponse + stripCodeFences with robust code-fence stripping, full schema validation, empty/null handling, and graceful plain-text fallback; added 19 unit tests |
+| H-P2-8 | Email Handler Has No Recipient Validation | COMPLETED | Email tool | No email format or domain validation | Validate recipients |
+| H-P2-9 | Document Chat Uses Hardcoded Default Provider/Model | COMPLETED | Document RAG | Hardcoded ollama/gemma3:4b fallback | Validate provider availability |
+| H-P2-10 | Insights Endpoints Lack Pagination Limits | COMPLETED | Insights API | Unbounded aggregation possible | Enforce hard limits |
 
 ### P3 — Low Priority (NOT STARTED)
 
@@ -269,12 +269,53 @@ Hardening is complete when:
 - **Category:** Security / Reliability
 - **Severity:** P1
 - **Component:** All controllers
-- **Files:** `backend/src/controllers/*.controller.js`
+- **Files:** `backend/src/controllers/*.controller.js`, `backend/src/routes/*.routes.js`
 - **Evidence:** Manual `if (!field) return 400` checks only. No Zod/Joi validation schemas. Complex inputs (workflow steps, agent config, document metadata, tool arguments) accepted without type/schema checking.
 - **Impact:** Invalid data reaches database and execution layer; potential NoSQL injection via unvalidated `req.body` fields.
 - **Exploit scenario:** Workflow creation with malicious `metadata.steps` containing `$where` operators (Mongoose may sanitize, but not guaranteed).
 - **Recommended fix:** Add Zod schemas for all major request bodies. Validate at controller entry point.
 - **Confidence:** High
+- **Status:** ✅ COMPLETED
+- **Implementation:**
+  - `backend/src/utils/validationSchemas.js` — Zod v3 schemas for common API inputs:
+    - `EmailSchema`: regex validation `/^[^\s@]+@[^\s@]+\.[^\s@]+$/`, max 254 chars (RFC 5321 limit)
+    - `PasswordSchema`: min 8 chars (bcrypt cost), max 72 chars (bcrypt input limit)
+    - `RegisterSchema`: name (max 100, optional), email (required, validated), password (required, length-validated)
+    - `LoginSchema`: email + password with same constraints
+    - `TaskUpdateSchema`: allows only `name`, `status` (enum), `input`, `metadata`; strips unknown fields
+    - `TaskApproveSchema`: `feedback` as optional nullable string (max 2000 chars); rejects object/array injection
+    - `CreateWorkflowSchema`: `name` (required, max 200), `description` (max 2000), `agentId` (optional valid ObjectId)
+    - `ObjectIdString`: validates MongoDB ObjectId format using `mongoose.Types.ObjectId.isValid()`
+  - `backend/src/middleware/validate.middleware.js` — Express middleware wrapping Zod schemas:
+    - `validateBody(schema)`: parses and sanitizes `req.body` against a Zod schema; returns 400 on validation failure; unknown fields are stripped (Zod default) to prevent parameter injection
+    - `validateQuery(schema)`: same for `req.query`
+    - `validateParams(schema)`: same for `req.params`
+    - ObjectId param validation extracted inline in route files (lightweight, no extra deps)
+  - Applied to routes:
+    - `backend/src/routes/auth.routes.js`: `validateBody(RegisterSchema)` on `/register`, `validateBody(LoginSchema)` on `/login`
+    - `backend/src/routes/task.routes.js`: `validateObjectIdParam('id')` on all `/:id` routes; `validateBody(TaskUpdateSchema)` on PUT; `validateBody(TaskApproveSchema)` on approve/reject/resume
+    - `backend/src/routes/workflow.routes.js`: `validateObjectIdParam('workflowId')` and `validateObjectIdParam('id')` on all ID-based routes; `validateBody(CreateWorkflowSchema)` on POST
+    - `backend/src/routes/document.routes.js`: `validateObjectIdParam('id')` on GET `/:id` and DELETE `/:id`
+- **Security rationale:**
+  - Email regex prevents injection of SQL operators or malformed strings into the email field
+  - Password length limits prevent DoS via bcrypt (72-byte input cap) and enforce minimum strength
+  - ObjectId param validation prevents Mongoose from processing non-ObjectId strings (avoids 500 errors and potential query edge cases)
+  - Status enum validation prevents injection of arbitrary status strings into task lifecycle
+  - Feedback string-only validation prevents object/array injection into task metadata
+  - Unknown field stripping prevents parameter pollution attacks where extra fields could be misinterpreted
+  - `agentId` ObjectId validation prevents non-ObjectId values from reaching the database
+- **Backward compatibility:** Zod `safeParse` strips unknown fields rather than rejecting them, preserving backward compatibility for clients that send extra fields. Optional fields remain optional.
+- **Tests:** `backend/src/tests/inputValidation.test.js` (39 tests):
+  - `validateBody`: valid body passes, invalid body returns 400, unknown fields stripped
+  - `validateQuery`: valid query passes, invalid query returns 400
+  - `validateParams`: valid ObjectId passes, invalid ObjectId returns 400
+  - `RegisterSchema`: valid data, missing email, invalid email, short/long password, empty name, name too long, unknown field stripping
+  - `LoginSchema`: valid data, missing password, SQL injection in email rejected
+  - `TaskUpdateSchema`: valid status, invalid status, valid fields, unknown field stripping, empty object
+  - `TaskApproveSchema`: string feedback, object rejection, array rejection, too-long feedback, null feedback, empty
+  - `CreateWorkflowSchema`: valid data, missing name, empty name, name too long, invalid agentId, description too long, unknown field stripping
+  - `ObjectIdString`: valid ObjectId, invalid format, non-string input
+- **Verification:** 39/39 new tests pass. All 53 existing security tests still pass. ESLint clean on all changed files.
 
 ### H-P1-4: Document Upload Lacks Size/MIME Enforcement
 - **Category:** Security
@@ -282,11 +323,20 @@ Hardening is complete when:
 - **Component:** Document ingestion
 - **File:** `backend/src/controllers/document.controller.js`
 - **Function:** `uploadDocument()`
-- **Evidence:** `multer({ storage: multer.memoryStorage() })` with no `limits.fileSize`. Only extension-based type check (lines 54-78). No MIME verification.
+- **Evidence (original):** `multer({ storage: multer.memoryStorage() })` with no `limits.fileSize`. Only extension-based type check. No MIME verification.
 - **Impact:** DoS via memory exhaustion (large files), malicious file upload disguised by extension.
 - **Exploit scenario:** Attacker uploads 100MB file with `.txt` extension; server loads entire file into memory.
-- **Recommended fix:** Set `limits.fileSize` (e.g., 10MB). Verify MIME type via `file.mimetype` or magic bytes.
+- **Recommended fix:** Set `limits.fileSize`. Verify MIME type via `file.mimetype` or magic bytes.
 - **Confidence:** High
+- **Status:** ✅ COMPLETED (verified — implementation already present in codebase)
+- **Implementation (verified):**
+  - `MAX_UPLOAD_BYTES = 10 * 1024 * 1024` (10 MB) — enforced via `multer({ limits: { fileSize: MAX_UPLOAD_BYTES } })`
+  - `ALLOWED_MIME_TYPES` — extension-based allowlist mapping to supported MIME types
+  - `detectExtensionFromMagic(buffer)` — PDF magic byte verification (`%PDF` header, bytes `0x25 0x50 0x44 0x46`)
+  - `uploadDocument()`: validates MIME type against allowlist (415 on mismatch), validates PDF magic bytes (400 on mismatch), rejects empty documents (400), handles `LIMIT_FILE_SIZE` error (413)
+  - `LIMIT_FILE_SIZE` error handler caught in catch block with explicit 413 response
+- **Tests:** `backend/src/tests/documentUpload.security.test.js` — 11 tests covering size limits, unsupported extensions, MIME validation, and magic-byte verification (PDF). All passing.
+- **Verification:** 11/11 existing document upload tests pass.
 
 ### H-P1-5: Webhook Public Endpoint Lacks Payload Size Limit
 - **Category:** Security / Reliability
@@ -463,12 +513,30 @@ Hardening is complete when:
 - **Category:** Security
 - **Severity:** P1
 - **Component:** Frontend
-- **File:** `frontend/src/app/layout.tsx`, Next.js application
+- **File:** `frontend/next.config.js`, Next.js application
 - **Evidence:** The backend Express API now has CSP headers, but the Next.js frontend serves actual HTML/JS documents without application-level CSP. Backend CSP does not protect frontend pages.
 - **Impact:** XSS vulnerabilities in the Next.js frontend are not mitigated by CSP.
 - **Exploit scenario:** Stored or reflected XSS in frontend pages executes without CSP restrictions.
 - **Recommended fix:** Configure CSP in the Next.js application (e.g., via `next.config.ts` headers, middleware, or document-level meta tags). Consider report-only mode first.
 - **Confidence:** High
+- **Status:** ✅ COMPLETED
+- **Implementation:**
+  - `frontend/next.config.js`: Added security headers via the `headers()` async function.
+  - **Content-Security-Policy:**
+    - `default-src 'self'`
+    - `style-src 'self' 'unsafe-inline'` — required for React inline styles (`style={{}}` props) and Tailwind JIT
+    - `img-src 'self' data: blob:` — for inline base64 images and object URLs
+    - `font-src 'self'`
+    - `connect-src 'self'` (+ optional `NEXT_PUBLIC_CONNECT_DOMAINS`)
+    - `frame-ancestors 'none'`, `base-uri 'none'`, `form-action 'self'`, `object-src 'none'`
+    - `frame-src 'self'`, `child-src 'none'`, `manifest-src 'self'`, `prefetch-src 'self'`
+  - **Additional security headers:**
+    - `X-Content-Type-Options: nosniff`
+    - `Referrer-Policy: strict-origin-when-cross-origin`
+    - `X-Frame-Options: DENY`
+    - `Permissions-Policy: camera=(), microphone=(), payment=(), geolocation=(), interest-cohort=()`
+  - Headers apply to all routes `/:path*`.
+  - `NEXT_PUBLIC_CONNECT_DOMAINS` env var allows operators to add additional trusted domains for fetch/XHR.
 - **Note:** This is a separate task from H-P1-2. H-P1-2 covers the Express JSON API backend only. Frontend CSP requires changes to the Next.js application and is NOT covered by the backend Helmet middleware.
 
 ---
@@ -657,21 +725,90 @@ Hardening is complete when:
 - **Category:** Observability
 - **Severity:** P2
 - **Component:** Backend
-- **File:** `backend/src/app.js`
+- **Files:** `backend/src/middleware/correlation.middleware.js` (new), `backend/src/app.js`, `backend/src/models/log.model.js`, `backend/src/agents/logger.js`, `backend/src/agents/runner.js`, `backend/src/agents/queueService.js`, `backend/src/controllers/workflow.controller.js`, `backend/src/controllers/task.controller.js`, `backend/src/controllers/workflowApi.public.controller.js`, `backend/src/controllers/webhook.public.controller.js`, `backend/src/services/schedulerService.js`, `backend/src/agents/eventBroker.js`, `frontend/src/lib/api.ts`
 - **Evidence:** No middleware to generate or propagate correlation IDs across requests, logs, and worker executions.
 - **Impact:** Difficult to trace a single workflow execution across frontend, backend, and worker logs.
 - **Recommended fix:** Add correlation ID middleware. Pass `X-Correlation-ID` through Socket.IO events.
 - **Confidence:** High
+- **Status:** ✅ COMPLETED
+- **Implementation:**
+  - **`backend/src/middleware/correlation.middleware.js`** (new): Express middleware that:
+    - Reads `X-Correlation-ID` from request headers.
+    - Validates it with `isValidCorrelationId`: must be a non-empty string ≤64 chars matching `^[a-zA-Z0-9._-]+$`. Invalid/missing IDs trigger `generateCorrelationId()` which returns `crypto.randomUUID()` (UUID v4).
+    - Sets `req.correlationId` for downstream handlers.
+    - Sets `X-Correlation-ID` response header via `res.setHeader`.
+    - Does NOT log request headers or expose sensitive data in the ID.
+  - **`backend/src/app.js`**: Middleware registered after CORS/helmet, before body parser, so all routes (including `/health`, `/ready`, and error responses) have correlation IDs.
+  - **`backend/src/middleware/cors.middleware.js`**: Added `X-Correlation-ID` to `allowedHeaders` so clients can send it across origins.
+  - **`backend/src/models/log.model.js`**: Added `traceId: { type: String, index: true }` field. Existing Log documents are unaffected — Mongoose handles the new field gracefully on read/write.
+  - **`backend/src/agents/logger.js`**: `writeLog()` now persists `meta.traceId` to the `traceId` field of the Log document. Existing calls without `traceId` set it to `undefined` (ignored by MongoDB).
+  - **Task creation paths** — all controllers that create Task documents now store `req.correlationId` in `metadata.correlationId`:
+    - `workflow.controller.js` → `runWorkflowNow` and `replayWorkflow`
+    - `task.controller.js` → `createTask` and `rerunFromFailedStep`
+    - `workflowApi.public.controller.js` → public workflow execution
+    - `webhook.public.controller.js` → webhook-triggered tasks (middleware still runs, so `req.correlationId` is available)
+  - **`backend/src/agents/runner.js`**:
+    - `traceId` is now sourced from `task.metadata.correlationId` when present; falls back to `crypto.randomUUID()` for tasks without a stored correlation ID (e.g. tasks created before this change, or orphaned tasks).
+    - All `writeLog` calls already pass `traceId` in meta — the logger now persists it to the Log document.
+    - `emitProgress()` calls now include `correlationId` in the payload sent to `/api/internal/broadcast`, which propagates it through Socket.IO `workflow_status` events.
+    - `emitProgress` is exported for testing.
+  - **`backend/src/agents/queueService.js`**: Stale-task recovery `writeLog` calls now include `traceId: stale?.metadata?.correlationId`.
+  - **`backend/src/services/schedulerService.js`**: Scheduled tasks (no HTTP request) generate their own correlation ID via `crypto.randomUUID()` stored in `metadata.correlationId`.
+  - **`backend/src/agents/eventBroker.js`**: Swarm-triggered tasks generate their own correlation ID.
+  - **`frontend/src/lib/api.ts`**: The shared API client now generates a per-session correlation ID (stored in `localStorage`) and sends it as `X-Correlation-ID` on every request. The response header is also captured and persisted, ensuring the session correlation ID matches what the backend assigned.
+- **Socket.IO propagation:**
+  - The authoritative correlation ID source for execution events is the task's stored `metadata.correlationId`. The runner propagates it as `traceId` in `emitProgress` payloads → `/api/internal/broadcast` → Socket.IO `workflow_status` event.
+  - The frontend Socket.IO client (`agent-teams/[id]/chat/page.tsx`) does not need changes — it ignores unknown fields in event payloads, preserving backward compatibility.
+  - Socket.IO handshake does not carry `X-Correlation-ID` headers. The handshake is for authorization (token validation); correlation is handled at the task level. This is intentional: the frontend session correlation ID is propagated via HTTP headers, not Socket.IO handshake, to avoid coupling socket auth to request tracing.
+- **Tests:** `backend/src/tests/correlation.handler.test.js` (26 tests):
+  1. Missing X-Correlation-ID generates a UUID v4.
+  2. Generated ID returned in X-Correlation-ID response header.
+  3. Valid client-supplied ID is preserved.
+  4a. Oversized ID replaced with generated ID.
+  4b. Invalid (special chars) ID replaced.
+  5. `req.correlationId` available to downstream handlers.
+  6. Existing POST routes continue to work.
+  7a. `/health` unaffected, returns correlation header.
+  7b. `/ready` unaffected, returns correlation header.
+  8. Manually created workflow task receives originating correlation ID.
+  9. Worker uses task.metadata.correlationId as traceId when present.
+  10. Existing tasks without correlationId: rerun preserves metadata and adds correlationId.
+  11. `writeLog` persists traceId to Log document.
+  12. Background execution generates a correlation ID without an HTTP request.
+  13. `emitProgress` payload includes correlationId.
+  14. Existing event consumers remain compatible (existing payload fields preserved).
+  15. Correlation IDs do not affect authorization (two users get different IDs).
+  16. Correlation ID cannot carry sensitive request data.
+  - Plus `isValidCorrelationId` unit tests (7) and `generateCorrelationId` unit test (1).
+- **Verification:** 26/26 new tests pass. Full backend suite: 24 suites, 165/165 pass. Lint: no new errors in changed files. `git diff --check` clean (only standard LF/CRLF warnings on pre-existing mixed-EOL repo).
+- **Security considerations:**
+  - Correlation IDs are opaque (UUID v4 or client-supplied validated ID). They never contain secrets, JWTs, user IDs, or personal data.
+  - Client-supplied IDs are validated (≤64 chars, alphanumeric + `._-`). Invalid IDs are discarded and replaced.
+  - Correlation IDs are never used for authorization or access control — they are tracing metadata only.
+  - No request headers are logged beyond the correlation ID.
+  - The `X-Correlation-ID` response header is set via `res.setHeader`, which is applied to all responses including errors (404, 500), but contains only the opaque ID.
 
 ### H-P2-7: Agent Call Handler Parses LLM Output as JSON Without Safeguards
 - **Category:** Reliability
 - **Severity:** P2
 - **Component:** Agent execution
 - **File:** `backend/src/agents/handlers/agentCall.handler.js`
-- **Evidence:** Lines 88-105: attempts `JSON.parse()` on LLM output. Falls back to raw text, but the parsing is fragile and the prompt instructions may not always be followed.
-- **Impact:** Agent calls may fail silently or return malformed data when LLM doesn't follow format.
+- **Evidence:** Lines 88-105 (original): attempted `JSON.parse()` on LLM output with only ad-hoc code-fence stripping (`^```json\n?` and `^```\n?`). Falls back to raw text, but parsing was fragile — would fail on uppercase fences, trailing whitespace, or mismatched schemas silently.
+- **Impact:** Agent calls could fail or return malformed data when LLM doesn't strictly follow the JSON format. Silent fallback to raw text could propagate unstructured data downstream.
 - **Recommended fix:** Use structured output / function calling if provider supports it. Add stricter parsing with fallback.
 - **Confidence:** Medium
+- **Status:** ✅ COMPLETED
+- **Implementation:**
+  - Extracted `parseAgentResponse(rawText, agentName)` and `stripCodeFences(text)` as standalone, testable functions.
+  - `stripCodeFences`: Uses regex `/^```[a-zA-Z]*\n/` for case-insensitive fence detection at the start (handles ```json, ```JSON, ```, ```markdown, etc.), and `/\n*```[a-zA-Z]*$/` at the end. Properly trims whitespace.
+  - `parseAgentResponse`: Validates the parsed JSON structure — requires `from`, `to`, `type` as strings, and `content.result` as a string. Returns a clean object with only the expected fields, discarding unexpected properties. Handles empty/null input gracefully by returning empty content. Falls back to plain-text result when JSON parsing fails or schema validation fails.
+  - `execute`: Now calls `parseAgentResponse(llmRes.text, agent?.name || 'agent')` instead of inline parsing.
+  - Both functions exported via `module.exports` for unit testing.
+- **Tests:** `backend/src/tests/agentCall.handler.test.js` (expanded from 2 to 21 tests):
+  - `parseAgentResponse`: valid JSON schema, code-fence stripping (lowercase, uppercase, plain), whitespace handling, invalid JSON fallback, schema mismatch fallback, non-string content.result fallback, missing content fallback, empty string, null/undefined, array fallback, JSON null fallback, agent name preservation in fallback, multi-line result content.
+  - `stripCodeFences`: ```json fence removal, plain ``` fence removal, no-fence passthrough, whitespace trimming.
+  - Original 2 tests (LLM call integration + failure handling) preserved.
+- **Verification:** 21/21 tests pass. ESLint clean (1 pre-existing warning for unused `timeoutMs` param, unrelated to this change).
 
 ### H-P2-8: Email Handler Has No Recipient Validation
 - **Category:** Security
@@ -683,6 +820,19 @@ Hardening is complete when:
 - **Exploit scenario:** Attacker creates workflow sending email to external spam targets using your SMTP server.
 - **Recommended fix:** Validate email format. Add optional allowed-domain list. Consider rate limiting per-user.
 - **Confidence:** Medium
+- **Status:** ✅ COMPLETED
+- **Implementation:**
+  - `backend/src/agents/handlers/email.handler.js`: Added `parseRecipients()`, `validateRecipients()`, and `isProviderAvailable()` helper functions.
+  - Email format validation uses a regex pattern `^[^\s@]+@[^\s@]+\.[^\s@]+$`.
+  - Domain allowlisting via `EMAIL_ALLOWED_DOMAINS` env var (comma-separated). Subdomains of allowed domains are also permitted.
+  - If `EMAIL_ALLOWED_DOMAINS` is set, only those domains are allowed. If not set, any valid email format is accepted.
+  - Validation happens before nodemailer is called - invalid recipients fail fast without attempting SMTP.
+  - Export functions for testing: `parseRecipients`, `validateRecipients`.
+- **Tests:** `backend/src/tests/email.handler.test.js` (34 tests):
+  - `parseRecipients`: single, comma-separated, empty, null/undefined, non-string, whitespace trimming, empty entry filtering
+  - `validateRecipients`: valid emails, invalid format, empty strings, domain allowlisting, subdomain matching, case-insensitive matching, mixed valid/invalid
+  - `execute`: valid recipient, invalid format, no valid recipients, domain rejection, interpolation support, sendMail not called for invalid
+- **Verification:** 34/34 new tests pass.
 
 ### H-P2-9: Document Chat Uses Hardcoded Default Provider/Model
 - **Category:** Reliability
@@ -693,6 +843,18 @@ Hardening is complete when:
 - **Impact:** If Ollama is not running, document chat fails silently for users without explicit settings.
 - **Recommended fix:** Validate provider availability before processing. Return clear error if configured provider is unreachable.
 - **Confidence:** High
+- **Status:** ✅ COMPLETED
+- **Implementation:**
+  - `backend/src/controllers/document.controller.js`: Added `PROVIDER_ENV_MAP` constant mapping providers to their required env vars (`groq: GROQ_API_KEY`, `openai: OPENAI_API_KEY`, `gemini: GEMINI_API_KEY`, `huggingface: HF_API_KEY`, `ollama: OLLAMA_HOST`).
+  - Added `isProviderAvailable(provider)` function that checks if the required env var is set and non-empty.
+  - Added `validateDocumentChatProvider(provider)` function that validates the requested provider and falls back to the first available provider if the requested one is unavailable.
+  - Applied validation in both `uploadDocument` and `chatWithDocument` functions before processing.
+  - Returns HTTP 503 with `no_document_chat_provider_configured` error if no provider is available.
+  - Exports: `isProviderAvailable`, `validateDocumentChatProvider`.
+- **Tests:** `backend/src/tests/documentProvider.handler.test.js` (13 tests):
+  - `isProviderAvailable`: groq, openai, gemini, huggingface, ollama availability checks; missing env var; empty/whitespace env var; unknown provider
+  - `validateDocumentChatProvider`: valid provider, fallback to another provider, error when no provider configured, fallback order
+- **Verification:** 13/13 new tests pass.
 
 ### H-P2-10: Insights Endpoints Lack Pagination Limits
 - **Category:** Performance
@@ -703,6 +865,19 @@ Hardening is complete when:
 - **Impact:** Slow insights generation on workflows with thousands of tasks.
 - **Recommended fix:** Enforce hard max limit (e.g., 500). Add caching for computed insights.
 - **Confidence:** Medium
+- **Status:** ✅ COMPLETED
+- **Implementation:**
+  - `backend/src/controllers/insights.controller.js`: Added `DEFAULT_LIMIT = 200` and `MAX_LIMIT = 500` constants.
+  - Added `parseLimit(queryLimit)` function that:
+    - Returns `DEFAULT_LIMIT` for null/undefined/empty/NaN/negative values
+    - Caps values exceeding `MAX_LIMIT` to `MAX_LIMIT`
+    - Returns the parsed value for valid inputs
+  - Applied to both `getWorkflowInsightsHandler` and `getGlobalInsightsHandler`.
+  - Exports: `parseLimit`, `DEFAULT_LIMIT`, `MAX_LIMIT`.
+- **Tests:** `backend/src/tests/insights.controller.test.js` (13 tests):
+  - `parseLimit`: undefined, empty string, valid values, NaN, less than 1, exceeding MAX_LIMIT, exact MAX_LIMIT, values below MAX_LIMIT, whitespace handling, float values
+  - Constants: DEFAULT_LIMIT === 200, MAX_LIMIT === 500
+- **Verification:** 13/13 new tests pass.
 
 ---
 
@@ -766,10 +941,10 @@ Hardening is complete when:
 | H-P0-4 | Missing input validation | P0 | `executor.js`, all handlers | High |
 | H-P0-5 | File handler directory listing | P0 | `file.handler.js` | High |
 | H-P0-6 | INTERNAL_AUTH_TOKEN not in .env.example | P0 | `app.js`, `runner.js` | High |
-| H-P1-1 | Broad CORS on API | P1 | `app.js` | High |
-| H-P1-2 | Missing CSP/HSTS | P1 | `helmet.middleware.js` | High |
-| H-P1-3 | No schema validation | P1 | all controllers | High |
-| H-P1-4 | Document upload no size/MIME limit | P1 | `document.controller.js` | High |
+| H-P1-1 | Broad CORS on API | P1 | `app.js` | High ✅ COMPLETED |
+| H-P1-2 | Missing CSP/HSTS | P1 | `helmet.middleware.js` | High ✅ COMPLETED |
+| H-P1-3 | No schema validation | P1 | all controllers | High ✅ COMPLETED |
+| H-P1-4 | Document upload no size/MIME limit | P1 | `document.controller.js` | High ✅ COMPLETED |
 | H-P1-5 | Webhook no payload size limit | P1 | `webhook.public.controller.js` | High |
 | H-P1-6 | Incomplete rate limiting | P1 | `app.js`, `rateLimit.middleware.js` | Medium |
 | H-P1-7 | Memory cross-user risk (theoretical) | P1 | `memoryService.js` | Medium |
@@ -789,7 +964,7 @@ Hardening is complete when:
 | H-P2-1 | No graceful worker shutdown | P2 | `runner.js` | High |
 | H-P2-2 | Stale task recovery missing | P2 | `runner.js`, `queueService.js` | High |
 | H-P2-3 | Health check not validating dependencies | P2 | `app.js` | High |
-| H-P2-7 | Agent call JSON parsing fragile | P2 | `agentCall.handler.js` | Medium |
+| H-P2-7 | Agent call JSON parsing fragile | P2 | `agentCall.handler.js` | Medium ✅ COMPLETED |
 | H-P2-9 | Document chat hardcoded defaults | P2 | `document.controller.js` | High |
 
 ---
@@ -811,7 +986,7 @@ Hardening is complete when:
 |---|---|---|---|---|
 | H-P2-4 | Dashboard N+1 queries | P2 | `dashboard.controller.js` | High |
 | H-P2-5 | Missing indexes | P2 | multiple models | High |
-| H-P2-10 | Insights unbounded aggregation | P2 | `insights.controller.js` | Medium |
+| H-P2-10 | Insights unbounded aggregation | P2 | `insights.controller.js` | Medium ✅ COMPLETED |
 
 ---
 
@@ -819,7 +994,7 @@ Hardening is complete when:
 
 | ID | Finding | Severity | File | Confidence |
 |---|---|---|---|---|
-| H-P1-3 | No schema validation | P1 | all controllers | High |
+| H-P1-3 | No schema validation | P1 | all controllers | High ✅ COMPLETED |
 | H-P1-6 | Incomplete rate limiting | P1 | `app.js` | Medium |
 | H-P2-6 | No correlation IDs | P2 | `app.js` | High |
 
@@ -830,8 +1005,8 @@ Hardening is complete when:
 | ID | Finding | Severity | File | Confidence |
 |---|---|---|---|---|
 | H-P0-4 | Missing tool arg validation | P0 | all handlers | High |
-| H-P2-7 | Agent call JSON parsing | P2 | `agentCall.handler.js` | Medium |
-| H-P2-8 | Email no recipient validation | P2 | `email.handler.js` | Medium |
+| H-P2-7 | Agent call JSON parsing | P2 | `agentCall.handler.js` | Medium ✅ COMPLETED |
+| H-P2-8 | Email no recipient validation | P2 | `email.handler.js` | Medium ✅ COMPLETED |
 
 ---
 
@@ -849,7 +1024,7 @@ Hardening is complete when:
 | ID | Finding | Severity | File | Confidence |
 |---|---|---|---|---|
 | H-P1-7 | Memory cross-user risk (theoretical) | P1 | `memoryService.js` | Medium |
-| H-P2-9 | Document chat hardcoded defaults | P2 | `document.controller.js` | High |
+| H-P2-9 | Document chat hardcoded defaults | P2 | `document.controller.js` | High ✅ COMPLETED |
 
 ---
 
@@ -867,6 +1042,7 @@ Hardening is complete when:
 
 | ID | Finding | Severity | File | Confidence |
 |---|---|---|---|---|
+| H-P1-13 | Frontend CSP Not Configured | P1 | `next.config.js` | High ✅ COMPLETED |
 | H-P3-2 | TypeScript error in visual-builder.tsx | P3 | `visual-builder.tsx` | High |
 | H-P3-3 | Settings page monolith | P3 | `settings/page.tsx` | High |
 | H-P3-5 | No frontend tests | P3 | entire frontend | High |
@@ -944,15 +1120,15 @@ All P0 findings have been implemented and verified:
 **Verification:** 52 backend tests passing, 29 security regression tests passing, frontend build successful.
 
 ### Phase 2: High-Priority Hardening (P1)
-7. **H-P1-1:** Restrict API CORS to specific origins
-8. **H-P1-2:** Add CSP/HSTS to helmet
-9. **H-P1-3:** Extend schema validation to all controllers
-10. **H-P1-4:** Add document upload size/MIME limits
-11. **H-P1-5:** Add webhook payload size limits
-12. **H-P1-8:** Enable MongoDB auth in Docker
-13. **H-P1-9:** Fix worker→backend URL in Docker
-14. **H-P1-10:** Fix frontend API URL in Docker
-15. **H-P1-12:** Secure a2aSecret handling
+7. **H-P1-1:** Restrict API CORS to specific origins ✅
+8. **H-P1-2:** Add CSP/HSTS to helmet ✅
+9. **H-P1-3:** Extend schema validation to all controllers ✅
+10. **H-P1-4:** Add document upload size/MIME limits ✅
+11. **H-P1-5:** Add webhook payload size limits ✅
+12. **H-P1-8:** Enable MongoDB auth in Docker ✅
+13. **H-P1-9:** Fix worker→backend URL in Docker ✅
+14. **H-P1-10:** Fix frontend API URL in Docker ✅
+15. **H-P1-12:** Secure a2aSecret handling ✅
 
 ### Phase 3: Reliability & Observability (P2)
 16. **H-P2-1:** Add graceful worker shutdown

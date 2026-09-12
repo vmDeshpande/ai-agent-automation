@@ -11,6 +11,51 @@ const { runLLM } = require('../agents/llmAdapter');
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
+const PROVIDER_ENV_MAP = {
+  groq: 'GROQ_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  gemini: 'GEMINI_API_KEY',
+  huggingface: 'HF_API_KEY',
+  ollama: 'OLLAMA_HOST',
+};
+
+function isProviderAvailable(provider) {
+  const envVar = PROVIDER_ENV_MAP[provider];
+  if (!envVar) return { available: false, reason: 'unknown_provider' };
+
+  const value = process.env[envVar];
+  if (!value || !value.trim()) {
+    return { available: false, reason: 'provider_not_configured', details: envVar };
+  }
+
+  return { available: true };
+}
+
+function validateDocumentChatProvider(provider) {
+  const check = isProviderAvailable(provider);
+
+  if (!check.available) {
+    const fallback = Object.keys(PROVIDER_ENV_MAP).find((p) => {
+      const envVar = PROVIDER_ENV_MAP[p];
+      const val = process.env[envVar];
+      return val && val.trim();
+    });
+
+    if (fallback) {
+      return { valid: true, provider: fallback };
+    }
+
+    return {
+      valid: false,
+      error: 'no_document_chat_provider_configured',
+      details:
+        'No LLM provider is configured. Set one of: GROQ_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, HF_API_KEY, OLLAMA_HOST',
+    };
+  }
+
+  return { valid: true, provider };
+}
+
 const ALLOWED_MIME_TYPES = {
   pdf: ['application/pdf'],
   txt: ['text/plain'],
@@ -158,7 +203,24 @@ async function uploadDocument(req, res) {
     const topK = chatSettings.topK || 3;
     const temperature = chatSettings.temperature ?? 0.2;
 
-    const agent = { config: { provider } };
+    const providerCheck = validateDocumentChatProvider(provider);
+
+    if (!providerCheck.valid) {
+      await Document.findByIdAndUpdate(document._id, {
+        status: 'failed',
+        processingStep: 'Failed',
+        processingError: providerCheck.error,
+        processedAt: new Date(),
+      });
+
+      return res.status(503).json({
+        ok: false,
+        error: providerCheck.error,
+        details: providerCheck.details,
+      });
+    }
+
+    const agent = { config: { provider: providerCheck.provider } };
 
     try {
       await Document.findByIdAndUpdate(document._id, {
@@ -311,7 +373,17 @@ async function chatWithDocument(req, res) {
     const topK = chatSettings.topK || 3;
     const temperature = chatSettings.temperature ?? 0.2;
 
-    const agent = { config: { provider } };
+    const providerCheck = validateDocumentChatProvider(provider);
+
+    if (!providerCheck.valid) {
+      return res.status(503).json({
+        ok: false,
+        error: providerCheck.error,
+        details: providerCheck.details,
+      });
+    }
+
+    const agent = { config: { provider: providerCheck.provider } };
 
     /* ---------- Query vector store ---------- */
 
@@ -580,4 +652,6 @@ module.exports = {
   getDocument,
   chatWithDocument,
   deleteDocument,
+  isProviderAvailable,
+  validateDocumentChatProvider,
 };

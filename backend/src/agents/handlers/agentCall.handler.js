@@ -3,6 +3,58 @@ const { interpolate } = require('../utils/interpolate');
 const { runLLM } = require('../llmAdapter');
 const { retrieveMemory, storeMemory } = require('../../services/memoryService');
 
+function stripCodeFences(text) {
+  const fence = /^```[a-zA-Z]*\n/;
+  let cleaned = text.trim();
+  if (fence.test(cleaned)) {
+    cleaned = cleaned.replace(fence, '');
+  }
+  cleaned = cleaned.replace(/\n*```[a-zA-Z]*$/, '');
+  return cleaned.trim();
+}
+
+function parseAgentResponse(rawText, agentName) {
+  if (!rawText) {
+    return {
+      from: agentName,
+      to: 'calling_workflow',
+      type: 'agent_result',
+      content: { result: '' },
+    };
+  }
+
+  const text = stripCodeFences(rawText);
+
+  try {
+    const parsed = JSON.parse(text);
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      typeof parsed.from === 'string' &&
+      typeof parsed.to === 'string' &&
+      typeof parsed.type === 'string' &&
+      typeof parsed.content?.result === 'string'
+    ) {
+      return {
+        from: parsed.from,
+        to: parsed.to,
+        type: parsed.type,
+        content: { result: parsed.content.result },
+      };
+    }
+  } catch {
+    // fall through to plain-text fallback
+  }
+
+  return {
+    from: agentName,
+    to: 'calling_workflow',
+    type: 'agent_result',
+    content: { result: rawText },
+  };
+}
+
 async function execute(step, context, agent, validatedStepId, timeoutMs) {
   const config = step.config || step;
   const inputPayload = interpolate(config.input || '', context);
@@ -93,28 +145,7 @@ You are an automated microservice. You must respond ONLY with a raw, valid JSON 
     });
   }
 
-  let parsedOutput;
-  try {
-    let rawText = llmRes.text.trim();
-    rawText = rawText
-      .replace(/^```json\n?/, '')
-      .replace(/^```\n?/, '')
-      .replace(/\n?```$/, '');
-    const parsed = JSON.parse(rawText.trim());
-
-    if (typeof parsed?.content?.result === 'string') {
-      parsedOutput = parsed;
-    } else {
-      throw new Error('Invalid schema');
-    }
-  } catch (e) {
-    parsedOutput = {
-      from: agent?.name || 'agent',
-      to: 'calling_workflow',
-      type: 'agent_result',
-      content: { result: llmRes.text },
-    };
-  }
+  const parsedOutput = parseAgentResponse(llmRes.text, agent?.name || 'agent');
 
   if (config.useMemory && agent && !llmRes.error) {
     await storeMemory(
@@ -148,4 +179,4 @@ You are an automated microservice. You must respond ONLY with a raw, valid JSON 
   });
 }
 
-module.exports = { execute };
+module.exports = { execute, parseAgentResponse, stripCodeFences };

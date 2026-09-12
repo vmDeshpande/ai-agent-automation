@@ -1,8 +1,9 @@
-const express = require("express");
+const express = require('express');
 const router = express.Router();
+const mongoose = require('mongoose');
 
-const auth = require("../middleware/auth.middleware");
-const { expensiveLimiter } = require("../middleware/rateLimit.middleware");
+const auth = require('../middleware/auth.middleware');
+const { expensiveLimiter } = require('../middleware/rateLimit.middleware');
 
 const {
   upload,
@@ -10,22 +11,22 @@ const {
   chatWithDocument,
   getDocument,
   deleteDocument,
-  listDocuments
-} = require("../controllers/document.controller");
+  listDocuments,
+} = require('../controllers/document.controller');
 
-/* Upload document */
-router.post("/upload", auth, expensiveLimiter, upload.single("file"), uploadDocument);
+function validateObjectIdParam(paramName) {
+  return (req, res, next) => {
+    if (!mongoose.Types.ObjectId.isValid(req.params[paramName])) {
+      return res.status(400).json({ ok: false, error: 'invalid_id' });
+    }
+    next();
+  };
+}
 
-/* List user documents */
-router.get("/", auth, listDocuments);
-
-/* Chat with a document */
-router.post("/chat", auth, expensiveLimiter, chatWithDocument);
-
-/* Delete document */
-router.delete("/:id", auth, deleteDocument);
-
-/* Get document info */
-router.get("/:id", auth, getDocument);
+router.post('/upload', auth, expensiveLimiter, upload.single('file'), uploadDocument);
+router.get('/', auth, listDocuments);
+router.post('/chat', auth, expensiveLimiter, chatWithDocument);
+router.delete('/:id', auth, validateObjectIdParam('id'), deleteDocument);
+router.get('/:id', auth, validateObjectIdParam('id'), getDocument);
 
 module.exports = router;
