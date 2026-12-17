@@ -577,6 +577,7 @@ async function runWorkerLoop() {
                     const nextEdge = getNextEdge(joinNode, joinResult);
                     if (!nextEdge) {
                       await LockManager.releaseLock(lockKey, WORKER_ID);
+                      stepNode = null;
                       break;
                     }
                     stepNode = stepsMap[nextEdge.target];
@@ -587,6 +588,7 @@ async function runWorkerLoop() {
                     throw err;
                   }
                 } else {
+                  stepNode = null;
                   break;
                 }
               }
@@ -679,8 +681,30 @@ async function runWorkerLoop() {
                 return { success: false, branchContext, paused: true };
               }
 
-              if (!nextEdge) break;
+              if (!nextEdge) {
+                stepNode = null;
+                break;
+              }
               stepNode = stepsMap[nextEdge.target];
+            }
+
+            if (stepNode) {
+              const errMsg = `Runtime Error: Workflow branch exceeded maximum step limit (50).`;
+              console.error(`❌ ${errMsg}`);
+
+              const errorResult = {
+                stepId: getStepId(stepNode),
+                type: stepNode.type || 'unknown',
+                input: 'Step Limit Validation',
+                output: errMsg,
+                success: false,
+                timestamp: new Date(),
+              };
+
+              await Task.findByIdAndUpdate(task._id, { $push: { stepResults: errorResult } });
+              branchContext.results.push(errorResult);
+
+              return { success: false, branchContext };
             }
 
             return { success: branchSuccess, branchContext };
