@@ -1,4 +1,5 @@
 const { execute } = require('../agents/handlers/condition.handler');
+const { parseBooleanFromText } = require('../agents/utils/booleanParser');
 const { runLLM } = require('../agents/llmAdapter');
 
 jest.mock('../agents/llmAdapter', () => ({
@@ -71,5 +72,38 @@ describe('Condition Handler', () => {
     expect(result.success).toBe(true);
     expect(result.output).toBe(false);
     expect(result.branch).toBe('false');
+  });
+
+  it('should re-prompt once when initial LLM output is ambiguous and resolve on retry', async () => {
+    runLLM.mockReset();
+    runLLM
+      .mockResolvedValueOnce({ text: 'maybe' })
+      .mockResolvedValueOnce({ text: 'true' });
+    const step = { config: { conditionType: 'boolean' } };
+    const context = { last: { output: 'Is the build green?' } };
+
+    const result = await execute(step, context, {}, 'cond-129', 5000);
+    expect(runLLM).toHaveBeenCalledTimes(2);
+    expect(result.success).toBe(true);
+    expect(result.output).toBe(true);
+    expect(result.branch).toBe('true');
+  });
+});
+
+describe('parseBooleanFromText', () => {
+  it('parses exact true/false values with whitespace and trailing punctuation', () => {
+    expect(parseBooleanFromText('true')).toBe(true);
+    expect(parseBooleanFromText('  TRUE.  ')).toBe(true);
+    expect(parseBooleanFromText('false')).toBe(false);
+    expect(parseBooleanFromText('False!')).toBe(false);
+  });
+
+  it('returns null for ambiguous, negated, or non-string inputs', () => {
+    expect(parseBooleanFromText('not true')).toBeNull();
+    expect(parseBooleanFromText('false. Not true.')).toBeNull();
+    expect(parseBooleanFromText('yes')).toBeNull();
+    expect(parseBooleanFromText('')).toBeNull();
+    expect(parseBooleanFromText(null)).toBeNull();
+    expect(parseBooleanFromText(undefined)).toBeNull();
   });
 });

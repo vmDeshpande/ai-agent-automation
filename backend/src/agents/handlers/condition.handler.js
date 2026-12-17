@@ -1,5 +1,6 @@
 const { runLLM } = require('../llmAdapter');
 const { createStepResult } = require('../utils/stepResult');
+const { parseBooleanFromText } = require('../utils/booleanParser');
 
 async function execute(step, context, agent, validatedStepId, timeoutMs) {
   const config = step.config || step;
@@ -14,24 +15,32 @@ async function execute(step, context, agent, validatedStepId, timeoutMs) {
         .trim()
     );
   } else if (config.conditionType === 'boolean') {
+    const llmOptions = {
+      provider: agent?.config?.provider,
+      model: agent?.config?.model,
+      temperature: 0,
+      // Best-effort: keep the model output as short as possible.
+      maxTokens: 1,
+    };
+
     const aiResult = await runLLM(
       `Answer only true or false. Output exactly one word: true or false.\n${output}`,
-      {
-        provider: agent?.config?.provider,
-        model: agent?.config?.model,
-        temperature: 0,
-        // Best-effort: keep the model output as short as possible.
-        maxTokens: 1,
-      }
+      llmOptions
     );
 
-    // Strict parsing: accept only a direct true response.
-    // Ambiguous or negated text must not become truthy through substring matching.
-    const text = String(aiResult.text || '')
-      .toLowerCase()
-      .trim();
+    let parsed = parseBooleanFromText(aiResult?.text);
 
-    evaluation = /^true[\s.!?]*$/.test(text);
+    // Re-prompt once with a stricter instruction if the initial response is ambiguous.
+    if (parsed === null) {
+      const retryResult = await runLLM(
+        `Reply with ONLY one word: true or false. Do not include any other words or explanation.\n${output}`,
+        llmOptions
+      );
+      parsed = parseBooleanFromText(retryResult?.text);
+    }
+
+    // Deterministically default to false when the model still does not return an exact boolean.
+    evaluation = parsed === true;
   }
 
   return createStepResult({
