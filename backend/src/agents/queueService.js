@@ -1,5 +1,6 @@
 const Task = require('../models/task.model');
 const { writeLog } = require('./logger');
+const crypto = require('crypto');
 require('dotenv').config();
 const maxAttempts = Number(process.env.WORKER_MAX_ATTEMPTS || 3);
 
@@ -42,12 +43,18 @@ async function recoverOneStaleTask(now = new Date()) {
   const attempts = stale.attempts || 0;
   const canRetry = attempts < maxAttempts;
 
-  /* Step 2: re-queue OR fail, atomically, gated on the SAME startedAt
-   * (so a concurrently-finished worker that just wrote a new
-   * startedAt — should not happen, but defense in depth — would not
-   * be reset). We also gate on the sweep marker we just set, so a
-   * second recovery call cannot finalize the same task. */
-  const sweepGuard = { _id: stale._id, startedAt: stale.startedAt };
+  /* Step 2: re-queue OR fail, atomically, gated on the same running
+   * attempt and sweep marker. A valid completion changes the status and
+   * clears the claim token, so this update cannot overwrite it. */
+  const sweepGuard = {
+    _id: stale._id,
+    status: 'running',
+    startedAt: stale.startedAt,
+    'metadata.staleSweepStatus': 'in_progress',
+    ...(stale?.metadata?.claimToken !== undefined && stale.metadata.claimToken !== null
+      ? { 'metadata.claimToken': stale.metadata.claimToken }
+      : {}),
+  };
 
   if (canRetry) {
     const res = await Task.findOneAndUpdate(
@@ -57,6 +64,7 @@ async function recoverOneStaleTask(now = new Date()) {
           status: 'pending',
           startedAt: null,
           'metadata.runningBy': null,
+          'metadata.claimToken': null,
           'metadata.lastStaleRecoveredAt': now,
           'metadata.staleSweepStatus': 'requeued',
         },
@@ -95,6 +103,7 @@ async function recoverOneStaleTask(now = new Date()) {
         status: 'failed',
         completedAt: now,
         'metadata.runningBy': null,
+        'metadata.claimToken': null,
         'metadata.lastStaleRecoveredAt': now,
         'metadata.staleSweepStatus': 'failed',
         'metadata.failureReason': 'stale_recovery_exhausted',
@@ -182,10 +191,16 @@ async function claimNextTask({ workerId = 'worker-1' } = {}) {
     );
   }
 
+  const claimToken = crypto.randomUUID();
   const res = await Task.findOneAndUpdate(
     { status: { $in: ['pending', 'retrying'] }, attempts: { $lt: maxAttempts } },
     {
-      $set: { status: 'running', startedAt: new Date(), 'metadata.runningBy': workerId },
+      $set: {
+        status: 'running',
+        startedAt: new Date(),
+        'metadata.runningBy': workerId,
+        'metadata.claimToken': claimToken,
+      },
       $inc: { attempts: 1 },
     },
     { sort: { createdAt: 1 }, returnDocument: 'after' }
@@ -196,13 +211,22 @@ async function claimNextTask({ workerId = 'worker-1' } = {}) {
 /**
  * completeTask - mark task completed, save results
  */
-async function completeTask(taskId, { success = true, stepResult = null, error = null } = {}) {
+async function completeTask(
+  taskId,
+  { success = true, stepResult = null, error = null, claimToken } = {}
+) {
   const task = await Task.findById(taskId);
-  if (!task) return null;
+  if (!task || task.status !== 'running') return null;
+  const hasClaimToken = claimToken !== undefined && claimToken !== null;
+  if (hasClaimToken && task.metadata?.claimToken !== claimToken) return null;
+
+  const claimFilter = hasClaimToken ? { 'metadata.claimToken': claimToken } : {};
 
   const update = { $set: {}, $push: {} };
 
   update.$set.status = success ? 'completed' : 'failed';
+  update.$set['metadata.claimToken'] = null;
+  update.$set['metadata.runningBy'] = null;
 
   if (!success) {
     if ((task.attempts || 0) < maxAttempts) {
@@ -235,7 +259,9 @@ async function completeTask(taskId, { success = true, stepResult = null, error =
   if (Object.keys(update.$push).length === 0) delete update.$push;
   if (Object.keys(update.$set).length === 0) delete update.$set;
 
-  return Task.findByIdAndUpdate(taskId, update, { new: true });
+  return Task.findOneAndUpdate({ _id: taskId, status: 'running', ...claimFilter }, update, {
+    new: true,
+  });
 }
 
 module.exports = {

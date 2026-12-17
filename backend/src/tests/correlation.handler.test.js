@@ -316,7 +316,10 @@ describe('correlation.middleware (H-P2-6)', () => {
       return {
         mockWriteLog,
         mockClaimNextTask,
+        mockCompleteTask,
         mockWorkflowFindById,
+        mockSystemSettingsFindOne,
+        mockRecordTaskMetrics,
       };
     }
 
@@ -387,6 +390,50 @@ describe('correlation.middleware (H-P2-6)', () => {
       expect(claimedCall[2].traceId).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
       );
+    });
+
+    test('does not emit completion progress or metrics when a stale completion is ignored', async () => {
+      const mockTask = {
+        _id: 'task-stale',
+        workflowId: 'wf-1',
+        userId: 'user-1',
+        input: {},
+        steps: [{ stepId: 'step-1', name: 'Step 1', type: 'unknown' }],
+        stepResults: [],
+        attempts: 1,
+        metadata: { claimToken: 'claim-old' },
+      };
+      const mocks = mockRunnerModules(mockTask);
+      mocks.mockCompleteTask.mockResolvedValue(null);
+      mocks.mockClaimNextTask.mockResolvedValueOnce(mockTask).mockResolvedValue(null);
+      mocks.mockWorkflowFindById.mockReturnValue({ lean: () => null });
+      mocks.mockSystemSettingsFindOne.mockReturnValue({
+        lean: () => Promise.resolve({ worker: { pollIntervalMs: 1 } }),
+      });
+
+      const broadcasts = [];
+      global.fetch = jest.fn((url, options) => {
+        broadcasts.push(JSON.parse(options.body));
+        return Promise.resolve({ ok: true });
+      });
+
+      let runner;
+      let workerPromise;
+      jest.isolateModules(() => {
+        runner = require('../agents/runner');
+        workerPromise = runner.runWorkerLoop();
+        setTimeout(() => runner.requestShutdown('test'), 30);
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await workerPromise;
+
+      expect(mocks.mockCompleteTask).toHaveBeenCalledWith('task-stale', {
+        success: false,
+        claimToken: 'claim-old',
+      });
+      expect(broadcasts.some((broadcast) => broadcast.payload?.type === 'complete')).toBe(false);
+      expect(mocks.mockRecordTaskMetrics).not.toHaveBeenCalled();
     });
   });
 

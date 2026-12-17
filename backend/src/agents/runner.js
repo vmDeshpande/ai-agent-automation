@@ -706,7 +706,11 @@ async function runWorkerLoop() {
           success = llmResult.success;
         }
 
-        await completeTask(task._id, { success });
+        const completedTask = await completeTask(task._id, {
+          success,
+          claimToken: task.metadata?.claimToken,
+        });
+        if (!completedTask) return;
 
         if (task.workflowId) {
           await emitProgress(task.workflowId, {
