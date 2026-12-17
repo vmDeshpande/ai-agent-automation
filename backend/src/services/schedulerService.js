@@ -136,30 +136,32 @@ async function start() {
       const changeStream = Schedule.watch([], { fullDocument: 'updateLookup' });
       changeStream.on('change', (change) => {
         try {
-          const doc = change.fullDocument;
-          if (!doc) return;
-          // on update/create/delete, refresh this specific job
-          const id = doc._id.toString();
           if (change.operationType === 'delete') {
-            if (jobs.has(id)) {
+            const id = change.documentKey?._id?.toString();
+            if (id && jobs.has(id)) {
               jobs.get(id).stop();
               jobs.delete(id);
               console.log('SchedulerService: removed job for', id);
             }
-          } else {
-            // upsert schedule
-            console.log(
-              'SchedulerService: change detected for schedule',
-              id,
-              'op:',
-              change.operationType
-            );
-            if (doc.enabled) scheduleJob(doc);
-            else {
-              if (jobs.has(id)) {
-                jobs.get(id).stop();
-                jobs.delete(id);
-              }
+            return;
+          }
+
+          const doc = change.fullDocument;
+          if (!doc) return;
+          // For insert/update/replace, refresh this specific job.
+          const id = doc._id.toString();
+          // upsert schedule
+          console.log(
+            'SchedulerService: change detected for schedule',
+            id,
+            'op:',
+            change.operationType
+          );
+          if (doc.enabled) scheduleJob(doc);
+          else {
+            if (jobs.has(id)) {
+              jobs.get(id).stop();
+              jobs.delete(id);
             }
           }
         } catch (err) {
