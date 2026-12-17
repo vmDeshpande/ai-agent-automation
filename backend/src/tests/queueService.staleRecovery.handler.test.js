@@ -53,7 +53,8 @@ function buildTaskMock(store) {
    *   Task.findOneAndUpdate(filter, update, opts)
    *     - First call (recovery): filter = { status, startedAt: { $lt } }
    *       update = { $set: { metadata.staleSweepAt, metadata.staleSweepStatus } }
-   *     - Second call (finalize): filter = { _id, startedAt }
+   *     - Second call (finalize): filter includes _id, running status,
+   *       startedAt, and the in-progress sweep marker.
    *       update = { $set: { status, ... }, $push: { retryHistory } }
    *   Task.findOneAndUpdate for claimNextTask
    *     - filter = { status: { $in }, attempts: { $lt } }
@@ -110,7 +111,7 @@ function buildTaskMock(store) {
    * `findOneAndUpdate` return a thenable that IS the post-update doc
    * AND has a `.lean()` method that returns the same doc. */
 
-  function findOneAndUpdate(filter, update, opts = {}) {
+  function findOneAndUpdate(filter, update) {
     const docs = Array.from(store.docs.values());
     const matches = (doc) => {
       if (filter._id && String(doc._id) !== String(filter._id)) return false;
@@ -136,6 +137,11 @@ function buildTaskMock(store) {
       }
       if (filter.attempts && filter.attempts.$lt !== undefined) {
         if (!(doc.attempts < filter.attempts.$lt)) return false;
+      }
+      for (const [path, value] of Object.entries(filter)) {
+        if (!path.includes('.')) continue;
+        const [parent, child] = path.split('.');
+        if (doc[parent]?.[child] !== value) return false;
       }
       return true;
     };
@@ -174,8 +180,9 @@ function buildTaskMock(store) {
 
 function makeTaskModel(store) {
   const t = jest.fn();
-  t.findOneAndUpdate = (filter, update, opts) =>
-    buildTaskMock(store).findOneAndUpdate(filter, update, opts);
+  t.findOneAndUpdate = jest.fn((filter, update) =>
+    buildTaskMock(store).findOneAndUpdate(filter, update)
+  );
   t.findOne = (filter) => buildTaskMock(store).findOne(filter);
   /* Expose internals for the test harness. */
   t.__store = store;
@@ -234,11 +241,13 @@ describe('H-P2-2 — recoverOneStaleTask', () => {
   });
 
   test('a stale running task with attempts < maxAttempts is requeued to pending', async () => {
-    const { queue, store } = loadQueue({ staleTimeoutMs: 1000, maxAttempts: 3 });
+    const { queue, store, Task } = loadQueue({ staleTimeoutMs: 1000, maxAttempts: 3 });
+    const startedAt = new Date(Date.now() - 10_000);
     const stale = seed(store, {
       status: 'running',
-      startedAt: new Date(Date.now() - 10_000),
+      startedAt: startedAt.toISOString(),
       attempts: 1 /* 1 < 3, so requeue */,
+      metadata: { claimToken: 'stale-claim' },
     });
     const result = await queue.recoverOneStaleTask();
     expect(result).not.toBeNull();
@@ -246,27 +255,45 @@ describe('H-P2-2 — recoverOneStaleTask', () => {
     expect(stale.status).toBe('pending');
     expect(stale.startedAt).toBeNull();
     expect(stale.metadata.runningBy).toBeNull();
+    expect(stale.metadata.claimToken).toBeNull();
     expect(stale.metadata.staleSweepStatus).toBe('requeued');
     expect(stale.retryHistory.length).toBe(1);
     expect(stale.retryHistory[0].kind).toBe('stale_recovery');
     expect(stale.retryHistory[0].action).toBe('requeued');
+    expect(Task.findOneAndUpdate.mock.calls[1][0]).toMatchObject({
+      _id: stale._id,
+      status: 'running',
+      startedAt: startedAt.toISOString(),
+      'metadata.staleSweepStatus': 'in_progress',
+      'metadata.claimToken': 'stale-claim',
+    });
   });
 
   test('a stale running task with attempts == maxAttempts is marked failed (exhausted)', async () => {
-    const { queue, store } = loadQueue({ staleTimeoutMs: 1000, maxAttempts: 3 });
+    const { queue, store, Task } = loadQueue({ staleTimeoutMs: 1000, maxAttempts: 3 });
+    const startedAt = new Date(Date.now() - 10_000);
     const exhausted = seed(store, {
       status: 'running',
-      startedAt: new Date(Date.now() - 10_000),
+      startedAt,
       attempts: 3 /* 3 >= 3, so fail */,
+      metadata: { claimToken: 'exhausted-claim' },
     });
     const result = await queue.recoverOneStaleTask();
     expect(result).not.toBeNull();
     expect(exhausted.status).toBe('failed');
     expect(exhausted.completedAt).not.toBeNull();
+    expect(exhausted.metadata.claimToken).toBeNull();
     expect(exhausted.metadata.staleSweepStatus).toBe('failed');
     expect(exhausted.metadata.failureReason).toBe('stale_recovery_exhausted');
     expect(exhausted.retryHistory[0].action).toBe('failed');
     expect(exhausted.retryHistory[0].reason).toBe('max_attempts_exhausted');
+    expect(Task.findOneAndUpdate.mock.calls[1][0]).toMatchObject({
+      _id: exhausted._id,
+      status: 'running',
+      startedAt: startedAt.toISOString(),
+      'metadata.staleSweepStatus': 'in_progress',
+      'metadata.claimToken': 'exhausted-claim',
+    });
   });
 
   test('a stale running task with attempts > maxAttempts is also marked failed', async () => {
@@ -433,6 +460,9 @@ describe('H-P2-2 — claimNextTask integration', () => {
     expect(claimed._id).toBe(p._id);
     expect(claimed.status).toBe('running');
     expect(claimed.attempts).toBe(1);
+    expect(claimed.metadata.claimToken).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
   });
 
   test('normal retrying claim still works', async () => {
