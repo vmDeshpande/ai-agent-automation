@@ -402,14 +402,23 @@ async function rerunFromFailedStep(req, res) {
     }
 
     // Find the first failed step
-    const failedIndex = t.stepResults.findIndex((step) => step.success === false);
+    const failedIdx = t.stepResults.findIndex((step) => step.success === false);
 
-    if (failedIndex === -1) {
+    if (failedIdx === -1) {
       return sendError(res, 400, 'failed_step_not_found');
     }
 
+    const failedStepId = t.stepResults[failedIdx].stepId || t.stepResults[failedIdx].id;
+    const failedStepIndex = Array.isArray(t.steps)
+      ? t.steps.findIndex((step) => (step.stepId || step.id) === failedStepId)
+      : -1;
+
+    if (failedStepIndex === -1) {
+      return sendError(res, 400, 'failed_step_not_found_in_workflow');
+    }
+
     // Copy only successful step results
-    const previousResults = t.stepResults.slice(0, failedIndex).map((step) => ({
+    const previousResults = t.stepResults.slice(0, failedIdx).map((step) => ({
       ...step.toObject(),
       replayedFromTaskId: t._id,
     }));
@@ -428,7 +437,7 @@ async function rerunFromFailedStep(req, res) {
       },
       steps: t.steps,
 
-      currentStep: failedIndex,
+      currentStep: failedStepIndex,
       status: 'pending',
 
       stepResults: previousResults,
