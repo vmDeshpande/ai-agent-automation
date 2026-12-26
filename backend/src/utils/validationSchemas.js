@@ -5,6 +5,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TASK_STATUS_VALUES = [
   'pending',
   'running',
+  'retrying',
   'failed',
   'completed',
   'pending_approval',

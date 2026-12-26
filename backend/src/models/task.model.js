@@ -76,7 +76,7 @@ const TaskSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ['pending', 'running', 'failed', 'completed', 'pending_approval', 'rejected'],
+      enum: ['pending', 'running', 'retrying', 'failed', 'completed', 'pending_approval', 'rejected'],
       default: 'pending',
       index: true,
     },
