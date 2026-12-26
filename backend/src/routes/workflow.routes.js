@@ -6,6 +6,7 @@ const { CreateWorkflowSchema } = require('../utils/validationSchemas');
 const mongoose = require('mongoose');
 
 const {
+  createWorkflow,
   listWorkflows,
   getWorkflow,
   updateWorkflow,
