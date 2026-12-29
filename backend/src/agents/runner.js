@@ -9,6 +9,7 @@ const { executeStep } = require('./executor');
 const telemetryService = require('../services/telemetry.service');
 const LockManager = require('../services/lockManager.service');
 const { resolveBackendHost } = require('./backendHost');
+const { selectSwitchEdge } = require('./handlers/switch.handler');
 const WORKER_ID = process.env.WORKER_ID || 'agent-1';
 require('dotenv').config();
 
@@ -376,18 +377,7 @@ async function runWorkerLoop() {
               );
             }
             if (stepLocal.type === 'switch') {
-              const normalize = (v) =>
-                String(v || '')
-                  .toLowerCase()
-                  .trim();
-              const value = normalize(resultLocal.caseValue);
-              const nextEdge = edges.find((e) => {
-                if (e.source !== getStepId(stepLocal)) return false;
-                return value.includes(normalize(e.caseValue));
-              });
-              return (
-                nextEdge || edges.find((e) => e.source === getStepId(stepLocal) && !e.caseValue)
-              );
+              return selectSwitchEdge(edges, getStepId(stepLocal), resultLocal.caseValue);
             }
             return edges.find((e) => e.source === getStepId(stepLocal));
           }
