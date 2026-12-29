@@ -14,4 +14,23 @@ async function execute(step, context, agent, validatedStepId, timeoutMs) {
   });
 }
 
-module.exports = { execute };
+function selectSwitchEdge(edges, source, caseValue) {
+  const normalize = (value) =>
+    String(value ?? '')
+      .toLowerCase()
+      .trim();
+  const value = normalize(caseValue);
+  let fallback;
+  for (const edge of edges) {
+    if (edge.source !== source) continue;
+    const label = normalize(edge.caseValue);
+    if (!label) {
+      fallback ??= edge;
+    } else if (value.includes(label)) {
+      return edge;
+    }
+  }
+  return fallback;
+}
+
+module.exports = { execute, selectSwitchEdge };
